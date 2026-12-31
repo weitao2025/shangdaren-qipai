@@ -268,9 +268,10 @@ test('成胡的响应排在最前（玩家 0 点炮给玩家 1）', function () 
   assert.strictEqual(state.result.type, 'win');
   assert.strictEqual(state.result.winner, 1);
   assert.strictEqual(state.result.from, 0);
-  assert.deepStrictEqual(state.result.deltas, [-3, 3, 0]);
-  assert.strictEqual(state.players[1].score, 3);
-  assert.strictEqual(state.players[0].score, -3);
+  assert.deepStrictEqual(state.result.deltas, [-6, 6, 0], '点炮包三家：赢家 +6、点炮者 -6、另一家 0');
+  assert.strictEqual(state.players[1].score, 6);
+  assert.strictEqual(state.players[0].score, -6);
+  assert.strictEqual(state.players[2].score, 0);
 });
 
 test('碰后：亮出一个面子，轮到自己出牌，手牌减 2', function () {
@@ -529,10 +530,10 @@ test('计分：自摸时每个提/跑 让赢家再 +2、其余两家各再 -1', 
   ];
   assert.strictEqual(engine.canSelfWin(state, 0), true);
   engine.selfWin(state, 0);
-  assert.deepStrictEqual(state.result.deltas, [10, -5, -5], '2 个提/跑：6+4 / -3-2 / -3-2');
+  assert.deepStrictEqual(state.result.deltas, [10, -5, -5], '2 个提/跑（fan=2）：6+4 / -3-2 / -3-2');
 });
 
-test('计分：点炮时每个提/跑 让赢家再 +2、点炮者再 -2', function () {
+test('计分：点炮包三家 —— 点炮者一人按自摸口径赔付（含提/跑加番）', function () {
   const state = makeState([
     [1, 2, 3, 3, 3, 6, 7, 8, 9, 9],            // 10 张 = 3 面子 + 将，已亮 1 个提
     [0, 4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14],
@@ -545,7 +546,8 @@ test('计分：点炮时每个提/跑 让赢家再 +2、点炮者再 -2', functi
   assert.strictEqual(claims[0].type, 'win');
   assert.strictEqual(claims[0].player, 0);
   engine.resolveClaims(state, claims, [0]);
-  assert.deepStrictEqual(state.result.deltas, [5, -5, 0], '1 个提：3+2 / -3-2 / 0');
+  assert.deepStrictEqual(state.result.deltas, [8, -8, 0], '1 个提（fan=1）：赢家 6+2、点炮者 -8、第三家 0');
+  assert.strictEqual(state.players[2].score, 0, '另一家不输不赢');
 });
 
 test('AI 自我声明：手上 4 张同字时 chooseSelfDeclare 返回「提」；有碰且摸到第 4 张返回「跑」', function () {
@@ -593,7 +595,168 @@ test('AI 决策：能跑必跑', function () {
   assert.strictEqual(winFirst.type, 'win');
 });
 
-console.log('\n[5] AI 行为');
+console.log('\n[5] 报听加番 与 点炮包三家');
+
+test('tingDiscardOptions：找出「打出后即可听牌」的字', function () {
+  // 14 张 = 刻上 + 刻孔 + 化三千 + 刻七 + 孤张「尔」(12) + 孤张「知」(22)
+  // → 打「尔」听「知」，打「知」听「尔」；拆面子打出去都听不了牌
+  const state = makeState([
+    [0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 22],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  const options = engine.tingDiscardOptions(state, 0).slice().sort(function (a, b) { return a - b; });
+  assert.deepStrictEqual(options, [12, 22], '只有打「尔」(12) 或「知」(22) 能听牌');
+  // 打掉「尔」后 -> 听「知」；打掉「知」后 -> 听「尔」
+  const counts = engine.handCounts(state.players[0]);
+  counts[12] -= 1;
+  assert.deepStrictEqual(engine.tingKindsFromCounts(counts, 0), [22]);
+  counts[12] += 1;
+  counts[22] -= 1;
+  assert.deepStrictEqual(engine.tingKindsFromCounts(counts, 0), [12]);
+});
+
+test('报听（打牌时声明）：满足条件则锁定报听；不满足条件返回 null 且不改状态', function () {
+  const state = makeState([
+    [0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 22],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [62];
+
+  // 打「上」不能听牌 → 报听失败，状态不变
+  const bad = engine.discardCard(state, cardOfKind(state, 0, 0), true);
+  assert.strictEqual(bad, null, '打这张不能听牌，应拒绝报听');
+  assert(!state.players[0].reportedTing, '失败时不应标记报听');
+  assert.strictEqual(state.players[0].hand.length, 14, '失败时手牌不应变化');
+  assert.strictEqual(state.wall.length, 1, '失败时牌墩不应变化');
+
+  // 打「知」(22) 可以听牌 → 报听成功，听「尔」(12)
+  const card = cardOfKind(state, 0, 22);
+  const claims = engine.discardCard(state, card, true);
+  assert(Array.isArray(claims), '报听出牌应返回 claims 数组');
+  assert.strictEqual(state.players[0].reportedTing, true, '应标记为已报听');
+  assert.strictEqual(state.players[0].hand.length, 13);
+  assert.strictEqual(state.players[0].lastDrawn, null, '出牌后清空摸牌记录');
+  assert.deepStrictEqual(engine.tingKinds(state, 0), [12], '报听后手牌听「尔」');
+});
+
+test('报听后：只能摸什么打什么，打别的牌会被拒绝', function () {
+  const state = makeState([
+    [0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 22],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [63, 62]; // pop 取末尾：先补到 62
+  engine.discardCard(state, cardOfKind(state, 0, 22), true);
+  state.phase = 'draw';
+  state.turn = 0;
+  const drawn = engine.drawForCurrent(state);
+  assert.strictEqual(drawn, 62);
+  assert.strictEqual(state.players[0].lastDrawn, 62, '记录本回合摸到的牌');
+
+  // 想打别的牌（不是刚摸到的）→ 拒绝
+  const other = state.players[0].hand.find(function (id) { return id !== drawn; });
+  assert.strictEqual(engine.discardCard(state, other), null, '报听后不能换牌');
+  // 打刚摸到的牌 → 允许
+  const claims = engine.discardCard(state, drawn);
+  assert(Array.isArray(claims), '打刚摸到的牌应成功');
+  assert.strictEqual(state.players[0].hand.length, 13);
+});
+
+test('报听后：不能再吃、碰、跑、提，但仍可点炮胡', function () {
+  // p1 已报听且手上有 2 张上（本该可碰）；p0 已报听且是下家、有 大 人（本该可吃）
+  const state = makeState([
+    [1, 2, 4, 4, 5, 5, 7, 7, 8, 8, 10, 10, 11],
+    [0, 0, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18],
+    [0, 5, 6, 8, 11, 13, 14, 17, 19, 20, 21, 22, 23]
+  ]);
+  state.players[0].reportedTing = true;
+  state.players[1].reportedTing = true;
+  state.turn = 2;
+  const claims = engine.getClaims(state, 2, cardOfKind(state, 2, 0));
+  const nonWin = claims.filter(function (c) { return c.type !== 'win'; });
+  assert.strictEqual(nonWin.length, 0, '报听玩家不应再出现吃/碰/跑选项，实际：' + JSON.stringify(claims));
+
+  // 报听玩家不能提/跑
+  const s2 = makeState([
+    [0, 0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  s2.wall = [62];
+  s2.players[0].reportedTing = true;
+  assert.deepStrictEqual(engine.selfDeclareOptions(s2, 0), [], '报听后不能提 / 跑');
+  assert.strictEqual(engine.declareSelf(s2, 0, 0, 'ti'), null, '报听后 declareSelf 应拒绝');
+
+  // 但仍可点炮胡：p1 报听且手牌 13 张 + 上 = 胡
+  const s3 = makeState([
+    [1, 2, 4, 4, 5, 5, 7, 7, 8, 8, 10, 10, 11],
+    [0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 18, 18, 18],
+    [0, 5, 6, 8, 11, 13, 14, 17, 19, 20, 21, 22, 23]
+  ]);
+  s3.players[1].reportedTing = true;
+  s3.turn = 2;
+  const claims3 = engine.getClaims(s3, 2, cardOfKind(s3, 2, 0));
+  assert.strictEqual(claims3[0].type, 'win');
+  assert.strictEqual(claims3[0].player, 1, '报听玩家点炮胡应正常排在最前');
+});
+
+test('报听加番计分：自摸时 报听 等同 1 个番（赢家 +8、其余各 -4）', function () {
+  const state = makeState([
+    [0, 1, 2, 3, 3, 3, 12, 12],                // 8 张 = 2 面子 + 将
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.players[0].melds = [
+    { type: 'ti', kinds: [5, 5, 5, 5], from: 0 },
+    { type: 'pong', kinds: [9, 9, 9], from: 0 }
+  ];
+  state.players[0].reportedTing = true;
+  assert.strictEqual(engine.fanCount(state.players[0]), 2, '1 提 + 报听 = 2 番');
+  assert.strictEqual(engine.canSelfWin(state, 0), true);
+  engine.selfWin(state, 0);
+  assert.deepStrictEqual(state.result.deltas, [10, -5, -5], 'fan=2 自摸：6+4 / -(3+2) / -(3+2)');
+});
+
+test('报听 + 点炮包三家：赢家 +6+2×fan，点炮者一人全赔，第三家 0', function () {
+  // p0 报听且已有 1 个提（fan = 2），手牌 10 张听「上」；p1 打出「上」点炮
+  const state = makeState([
+    [1, 2, 3, 3, 3, 6, 7, 8, 9, 9],
+    [0, 4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.players[0].melds = [{ type: 'ti', kinds: [5, 5, 5, 5], from: 0 }];
+  state.players[0].reportedTing = true;
+  state.turn = 1;
+  const claims = engine.discardCard(state, cardOfKind(state, 1, 0));
+  assert.strictEqual(claims[0].type, 'win');
+  engine.resolveClaims(state, claims, [0]);
+  assert.strictEqual(engine.fanCount(state.players[0]), 2);
+  assert.deepStrictEqual(state.result.deltas, [10, -10, 0], 'fan=2：赢家 6+4、点炮者 -10、第三家 0');
+  assert.strictEqual(state.players[2].score, 0, '第三家不输不赢');
+});
+
+test('AI：chooseTingDiscard 会选择一张能听牌的牌，打出后即进入报听', function () {
+  const state = makeState([
+    [0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 22],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [62];
+  const cardId = ai.chooseTingDiscard(state, 0);
+  assert(cardId >= 0, '应找到听牌打法');
+  const kind = engine.cardKind(cardId);
+  assert(kind === 12 || kind === 22, '只能打「尔」(12) 或「知」(22)，实际 ' + kind);
+  const claims = engine.discardCard(state, cardId, true);
+  assert(Array.isArray(claims));
+  assert.strictEqual(state.players[0].reportedTing, true);
+  assert.strictEqual(engine.tingKinds(state, 0).length, 1, '报听后应听牌');
+  // 已报听后不再重复给报告听建议
+  assert.strictEqual(ai.chooseTingDiscard(state, 0), -1);
+});
+
+console.log('\n[6] AI 行为');
 
 test('AI 出牌：优先打掉孤张', function () {
   const state = makeState([
@@ -635,7 +798,7 @@ test('AI 局势评估：成胡手牌分数高于散牌', function () {
   assert(ai.evalCounts(winCounts) > ai.evalCounts(junkCounts));
 });
 
-console.log('\n[6] 全场模拟（三家均由 AI 决策）');
+console.log('\n[7] 全场模拟（三家均由 AI 决策）');
 
 function resolveWithAI(state, claims) {
   const byPlayer = {};
@@ -659,11 +822,12 @@ function resolveWithAI(state, claims) {
 function simulateOne(seed) {
   const state = engine.createGame({ names: ['A', 'B', 'C'], rng: makeRng(seed) });
   let steps = 0;
-  const events = { pongs: 0, chows: 0, wins: 0, draws: 0, triplets: 0, ti: 0, paoClaim: 0 };
+  const events = { pongs: 0, chows: 0, wins: 0, draws: 0, triplets: 0, ti: 0, paoClaim: 0, tingReports: 0 };
 
   /**
    * 轮到 p 出牌（hand = 14 - 3 × 面子数）：
-   * 循环「能自摸就自摸 → 能提/跑就提/跑（补牌）→ 否则出牌」，与页面控制器 aiTurn() 一致。
+   * 循环「能自摸就自摸 → 能提/跑就提/跑（补牌）→ 否则出牌」，与页面控制器 aiTurn() 一致；
+   * 出牌时：已报听只能摸什么打什么；否则能报听就报听（与页面 AI 一致）。
    */
   function playTurn(p) {
     let inner = 0;
@@ -690,9 +854,25 @@ function simulateOne(seed) {
     }
     if (state.phase === 'over') return;
 
-    const id = ai.chooseDiscard(state, p);
-    const claims = engine.discardCard(state, id);
-    assert(claims !== null, '出牌应成功');
+    const player = state.players[p];
+    const wasReported = !!player.reportedTing;
+    let cardId;
+    let reportTing = false;
+    if (wasReported) {
+      // 已报听：只能打出刚摸到 / 补到的那张
+      cardId = player.lastDrawn;
+    } else {
+      const tingCard = ai.chooseTingDiscard(state, p);
+      if (tingCard >= 0) {
+        cardId = tingCard;
+        reportTing = true;
+      } else {
+        cardId = ai.chooseDiscard(state, p);
+      }
+    }
+    const claims = engine.discardCard(state, cardId, reportTing);
+    assert(claims !== null, '出牌应成功（seed=' + seed + '）');
+    if (!wasReported && state.players[p].reportedTing) events.tingReports++;
     const chosen = resolveWithAI(state, claims);
     if (chosen && chosen.type === 'pong') events.pongs++;
     if (chosen && chosen.type === 'chow') events.chows++;
@@ -725,7 +905,7 @@ function simulateOne(seed) {
   return { state: state, events: events };
 }
 
-test('150 局随机种子对局全部正常终局，且牌数/积分不变量始终成立（含提/跑）', function () {
+test('150 局随机种子对局全部正常终局，且牌数/积分不变量始终成立（含提/跑、报听、点炮包三家）', function () {
   let winBySelf = 0;
   let winByDiscard = 0;
   let draws = 0;
@@ -734,6 +914,8 @@ test('150 局随机种子对局全部正常终局，且牌数/积分不变量始
   let triplets = 0;
   let tiCount = 0;
   let paoClaim = 0;
+  let tingReports = 0;
+  let winWithTing = 0;
   for (let seed = 1; seed <= 150; seed++) {
     const r = simulateOne(seed);
     const res = r.state.result;
@@ -743,41 +925,47 @@ test('150 局随机种子对局全部正常终局，且牌数/积分不变量始
       draws++;
     } else {
       const winner = r.state.players[res.winner];
-      const sets = engine.tripletSetCount(winner);
+      const fan = engine.fanCount(winner); // = 提/跑个数 + 报听(1)
+      assert.strictEqual(fan, engine.tripletSetCount(winner) + (winner.reportedTing ? 1 : 0));
       if (res.selfDraw) {
         winBySelf++;
         assert(engine.canWinWith(engine.handCounts(winner), winner.melds.length), '自摸者手牌必须成胡');
         res.deltas.forEach(function (d, i) {
-          assert.strictEqual(d, i === res.winner ? 6 + 2 * sets : -3 - sets,
-            '自摸计分（含提/跑加番）不符：' + JSON.stringify(res.deltas) + '，sets=' + sets);
+          assert.strictEqual(d, i === res.winner ? 6 + 2 * fan : -3 - fan,
+            '自摸计分（fan=' + fan + '）不符：' + JSON.stringify(res.deltas));
         });
       } else {
         winByDiscard++;
+        if (winner.reportedTing) winWithTing++;
         // 点炮胡：赢家手牌 + 点炮牌 应成胡
         const last = r.state.lastDiscard;
         assert(last && last.player === res.from, '点炮者应为出牌者');
         const counts = engine.handCounts(winner);
         counts[engine.cardKind(last.card)] += 1;
         assert(engine.canWinWith(counts, winner.melds.length), '点炮胡：赢家手牌+点炮牌必须成胡');
+        // 点炮包三家：赢家 +6+2×fan，点炮者 -(6+2×fan)，第三家 0
         res.deltas.forEach(function (d, i) {
-          const expected = i === res.winner ? 3 + 2 * sets : (i === res.from ? -(3 + 2 * sets) : 0);
+          const expected = i === res.winner ? 6 + 2 * fan : (i === res.from ? -(6 + 2 * fan) : 0);
           assert.strictEqual(d, expected,
-            '点炮计分（含提/跑加番）不符：' + JSON.stringify(res.deltas) + '，sets=' + sets);
+            '点炮包三家计分（fan=' + fan + '）不符：' + JSON.stringify(res.deltas));
         });
       }
+      if (res.selfDraw && winner.reportedTing) winWithTing++;
     }
     pongs += r.events.pongs;
     chows += r.events.chows;
     triplets += r.events.triplets;
     tiCount += r.events.ti;
     paoClaim += r.events.paoClaim;
+    tingReports += r.events.tingReports;
   }
-  console.log('    统计：自摸 ' + winBySelf + ' 局，点炮 ' + winByDiscard + ' 局，流局 ' + draws
+  console.log('    统计：自摸 ' + winBySelf + ' 局，点炮包三家 ' + winByDiscard + ' 局，流局 ' + draws
     + ' 局；碰 ' + pongs + ' 次，吃 ' + chows + ' 次；提/跑 ' + triplets + ' 次（其中提 ' + tiCount
-    + '、跑(吃牌/碰升级) ' + paoClaim + '）');
+    + '、跑(吃牌/碰升级) ' + paoClaim + '）；报听 ' + tingReports + ' 次（报听胡牌 ' + winWithTing + ' 局）');
   assert(winBySelf + winByDiscard > 100, '150 局中应有大部分分出胜负（实际胡牌 ' + (winBySelf + winByDiscard) + ' 局）');
   assert(pongs > 0, '模拟中应出现过碰');
   assert(triplets > 0, '模拟中应出现过提/跑');
+  assert(tingReports > 0, '模拟中应出现过报听');
 });
 
 if (process.exitCode) {

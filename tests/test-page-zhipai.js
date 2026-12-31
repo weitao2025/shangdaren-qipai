@@ -17,11 +17,12 @@ let pageConfig = null;
 global.Page = function (cfg) { pageConfig = cfg; };
 
 const store = {};
+let toastCount = 0;
 global.wx = {
   getStorageSync: function (key) { return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : ''; },
   setStorageSync: function (key, value) { store[key] = value; },
   removeStorageSync: function (key) { delete store[key]; },
-  showToast: function () {},
+  showToast: function () { toastCount++; },
   navigateTo: function () {},
   navigateBack: function () {},
   reLaunch: function () {},
@@ -98,10 +99,36 @@ function humanAct(page, policy) {
     page.onDeclareTap({ currentTarget: { dataset: { kind: opt.kind, type: opt.type } } });
     return 'declare';
   }
+  // 报听：点「报听」进入选牌模式，再点选金边牌并打出（policy.reportTing === 'never' 时跳过）
+  if (data.canReportTing && policy.reportTing !== 'never' && !data.tingMode) {
+    page.onReportTingTap();
+    return 'report';
+  }
+  if (data.tingMode) {
+    const tingable = data.me.hand.find(function (h) { return h.tingable; });
+    if (!tingable) {
+      page.onReportTingTap(); // 没有金边牌则取消（正常不会出现）
+      return 'report';
+    }
+    if (page.data.selectedId === tingable.id) {
+      page.onDiscardTap();
+      return 'discard';
+    }
+    page.onCardTap({ currentTarget: { dataset: { id: tingable.id } } });
+    assert.strictEqual(page.data.selectedId, tingable.id, '金边牌应可被选中');
+    return 'select';
+  }
   const g = page._game;
   if (data.canDiscard && g && g.turn === 0 && g.phase === 'discard' && !page._pending) {
+    // 已报听：页面只允许打出摸到的那张
+    let cardId;
+    if (data.reportedTing) {
+      cardId = g.players[0].lastDrawn;
+      if (cardId === null || cardId === undefined) return false;
+    } else {
+      cardId = ai.chooseDiscard(g, 0);
+    }
     // 与人类玩家一样：先点选（选中态），再打出
-    const cardId = ai.chooseDiscard(g, 0);
     page.onCardTap({ currentTarget: { dataset: { id: cardId } } });
     if (page.data.selectedId !== cardId) {
       // 若此前已选中同一张牌，第一次点击即已打出
@@ -119,6 +146,7 @@ function playOneRound(page, policy, seed) {
   let guard = 0;
   let discards = 0;
   let declares = 0;
+  let reports = 0;
   while (!page.data.resultVisible) {
     guard++;
     assert(guard < 3000, '对局推进异常（seed=' + seed + '，hint=' + page.data.hint + '，phase='
@@ -131,6 +159,7 @@ function playOneRound(page, policy, seed) {
     const acted = humanAct(page, policy);
     if (acted === 'discard') discards++;
     if (acted === 'declare') declares++;
+    if (acted === 'report') reports++;
 
     // 3) 若既没有定时器也没有可操作项且未结算 → 状态机卡死
     if (!acted && timers.size === 0 && !page.data.resultVisible) {
@@ -150,16 +179,20 @@ function playOneRound(page, policy, seed) {
   assert.strictEqual(page.data.me.score, me.score, '页面积分应等于引擎积分');
   assert.strictEqual(page.data.wallCount, g.wall.length, '页面牌墩数应等于引擎牌墩数');
   assert.strictEqual(page.data.declareOptions.length, 0, '结算时不应残留提/跑按钮');
+  assert.strictEqual(page.data.tingMode, false, '结算时不应停留在报听选牌模式');
+  assert.strictEqual(page.data.canReportTing, false, '结算时不应再显示报听按钮');
+  assert.strictEqual(page.data.reportedTing, !!me.reportedTing, '页面报听标记应与引擎一致');
   page.data.opponents.forEach(function (op, i) {
     const p = g.players[i + 1];
     assert.strictEqual(op.name, p.name);
     assert.strictEqual(op.handCount, p.hand.length);
     assert.strictEqual(op.score, p.score);
     assert.strictEqual(op.melds.length, p.melds.length);
+    assert.strictEqual(op.reportedTing, !!p.reportedTing, '对手报听标记应与引擎一致');
   });
   assert(page.data.result && page.data.result.title, '结算弹窗应有标题');
   assert.strictEqual(page.data.result.lines.length, 3, '结算应列出三家');
-  return { result: g.result, discards: discards, declares: declares };
+  return { result: g.result, discards: discards, declares: declares, reports: reports };
 }
 
 /* ---------- 开始测试 ---------- */
@@ -246,6 +279,7 @@ test('20 局完整对局：全部正常结算、页面与引擎状态一致、�
   let draws = 0;
   let totalDiscards = 0;
   let totalDeclares = 0;
+  let totalReports = 0;
   const statsBefore = JSON.parse(JSON.stringify(store.sdq_zhipai_stats || { games: 0, wins: 0, score: 0 }));
 
   for (let round = 1; round <= 20; round++) {
@@ -253,6 +287,7 @@ test('20 局完整对局：全部正常结算、页面与引擎状态一致、�
     const info = playOneRound(page, policy, round);
     totalDiscards += info.discards;
     totalDeclares += info.declares;
+    totalReports += info.reports;
     if (info.result.type === 'draw') draws++;
     else if (info.result.selfDraw) selfDrawWins++;
     else discardWins++;
@@ -263,8 +298,8 @@ test('20 局完整对局：全部正常结算、页面与引擎状态一致、�
   const statsAfter = store.sdq_zhipai_stats;
   assert(statsAfter, '应写入本地战绩');
   assert.strictEqual(statsAfter.games, statsBefore.games + 20, '20 局都应计入战绩');
-  console.log('    统计：自摸 ' + selfDrawWins + ' 局，点炮 ' + discardWins + ' 局，流局 ' + draws
-    + ' 局；人类出牌 ' + totalDiscards + ' 次，人类提/跑 ' + totalDeclares
+  console.log('    统计：自摸 ' + selfDrawWins + ' 局，点炮包三家 ' + discardWins + ' 局，流局 ' + draws
+    + ' 局；人类出牌 ' + totalDiscards + ' 次，人类提/跑 ' + totalDeclares + ' 次，人类报听点击 ' + totalReports
     + ' 次；本地战绩 ' + JSON.stringify(statsAfter));
 });
 
@@ -403,7 +438,169 @@ test('跑（碰后自己摸到第 4 张）：摸牌后出现「跑」按钮，�
   assert(page.data.log[0].indexOf('你跑「上」') === 0, '日志应记录跑牌：' + page.data.log[0]);
 });
 
-console.log('\n[5] 生命周期');
+console.log('\n[5] 报听 与 点炮包三家 页面交互');
+
+test('报听：能听牌时出现「报听」按钮，进入选牌后只能打金边牌，打出即报听', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 摆牌：14 张 = 刻上 + 刻孔 + 化三千 + 刻七 + 孤张「尔」+ 孤张「知」→ 打尔或知即可听牌
+  g.players[0].hand = [0, 1, 2, 12, 13, 14, 24, 25, 26, 36, 37, 38, 48, 88];
+  g.phase = 'discard';
+  g.turn = 0;
+  g.result = null;
+  g.lastDiscard = null;
+  page.setData({ selectedId: -1, resultVisible: false, result: null, tingMode: false, reportedTing: false });
+  page.sync();
+
+  assert.strictEqual(page.data.canReportTing, true, '应出现「报听」按钮');
+  assert.strictEqual(page.data.tingMode, false);
+  assert.strictEqual(page.data.reportedTing, false);
+  assert.strictEqual(page.data.declareOptions.length, 0, '本手没有提/跑');
+
+  // 进入报听选牌模式
+  page.onReportTingTap();
+  assert.strictEqual(page.data.tingMode, true);
+  assert(/报听/.test(page.data.hint), '提示语应引导选牌：' + page.data.hint);
+  const hand = page.data.me.hand;
+  const tingable = hand.filter(function (h) { return h.tingable; });
+  assert.strictEqual(tingable.length, 2, '只有「尔」「知」两张牌可报听');
+  assert.deepStrictEqual(tingable.map(function (h) { return h.ch; }).sort(), ['尔', '知'].sort());
+  assert.strictEqual(hand.filter(function (h) { return h.disabled; }).length, 12, '其余 12 张应变暗');
+
+  // 点暗牌（不能听牌）被拒绝
+  const toastBefore = toastCount;
+  const blackCard = hand.find(function (h) { return h.disabled; });
+  page.onCardTap({ currentTarget: { dataset: { id: blackCard.id } } });
+  assert.strictEqual(page.data.selectedId, -1, '不能听牌的牌不可选中');
+  assert.strictEqual(toastCount, toastBefore + 1, '应提示换一张');
+
+  // 选中金边牌并打出 → 完成报听
+  const pick = tingable[0];
+  page.onCardTap({ currentTarget: { dataset: { id: pick.id } } });
+  assert.strictEqual(page.data.selectedId, pick.id, '金边牌应可选中');
+  page.onDiscardTap();
+
+  assert.strictEqual(g.players[0].reportedTing, true, '引擎应标记已报听');
+  assert.strictEqual(g.players[0].hand.length, 13);
+  assert.strictEqual(page.data.reportedTing, true, '页面应显示已报听标记');
+  assert.strictEqual(page.data.canReportTing, false);
+  assert.strictEqual(page.data.tingMode, false, '打出后退出报听选牌模式');
+  assert(page.data.log.some(function (l) { return l.indexOf('你报听，打出「') === 0; }),
+    '日志应记录报听：' + JSON.stringify(page.data.log));
+  assert.strictEqual(engine.tingKinds(g, 0).length, 1, '报听后引擎中手牌应处于听牌状态');
+  flushTimers();
+});
+
+test('报听后：摸什么打什么，非摸到的牌点击被拒绝', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 玩家 0 已报听，手牌 13 张听「尔」(12)；牌墩顶（末尾）放一张「八」(kind 15 → id 62)
+  g.players[0].reportedTing = true;
+  g.players[0].hand = [0, 1, 2, 12, 13, 14, 24, 25, 26, 36, 37, 38, 48];
+  g.wall = [63, 64, 62];
+  g.turn = 0;
+  g.phase = 'draw';
+  g.result = null;
+  page.setData({ selectedId: -1, resultVisible: false, result: null, tingMode: false });
+  page.pump(); // 摸牌 → 轮到人类出牌
+
+  assert.strictEqual(g.phase, 'discard');
+  assert.strictEqual(g.players[0].lastDrawn, 62);
+  assert.strictEqual(page.data.reportedTing, true);
+  assert.strictEqual(page.data.canReportTing, false, '已报听不再显示报听按钮');
+  assert.strictEqual(page.data.declareOptions.length, 0);
+  assert(/已报听/.test(page.data.hint), '提示应为已报听：' + page.data.hint);
+
+  const hand = page.data.me.hand;
+  assert.strictEqual(hand.length, 14);
+  const drawnItem = hand.find(function (h) { return h.id === 62; });
+  assert(drawnItem && drawnItem.disabled === false, '刚摸到的牌应可打出');
+  assert.strictEqual(hand.filter(function (h) { return h.disabled; }).length, 13, '其余 13 张应不可出');
+
+  // 点非摸到的牌 → 拒绝
+  const toastBefore = toastCount;
+  const other = hand.find(function (h) { return h.id !== 62; });
+  page.onCardTap({ currentTarget: { dataset: { id: other.id } } });
+  assert.strictEqual(page.data.selectedId, -1, '非摸到的牌不可选中');
+  assert.strictEqual(toastCount, toastBefore + 1, '应提示只能打摸到的牌');
+
+  // 打出刚摸到的牌
+  page.onCardTap({ currentTarget: { dataset: { id: 62 } } });
+  assert.strictEqual(page.data.selectedId, 62);
+  page.onCardTap({ currentTarget: { dataset: { id: 62 } } });
+  assert.strictEqual(g.players[0].hand.length, 13, '应打出刚摸到的牌');
+  assert.strictEqual(g.lastDiscard.card, 62);
+  flushTimers();
+});
+
+test('电脑也会报听：aiTurn 选择听牌张并显示「已报听」', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 轮到玩家 1（阿福），手牌 14 张 = 刻上 + 刻孔 + 化三千 + 刻七 + 孤张「尔」+ 孤张「知」→ 能报听
+  g.players[1].hand = [0, 1, 2, 12, 13, 14, 24, 25, 26, 36, 37, 38, 48, 88];
+  g.turn = 1;
+  g.phase = 'discard';
+  g.result = null;
+  g.lastDiscard = null;
+  page.setData({ resultVisible: false, result: null });
+  page.aiTurn();
+
+  assert.strictEqual(g.players[1].reportedTing, true, '电脑应选择报听');
+  assert.strictEqual(page.data.opponents[0].reportedTing, true, '对手面板应显示已报听');
+  assert(page.data.log.some(function (l) { return /阿福 报听/.test(l); }),
+    '日志应记录电脑报听：' + JSON.stringify(page.data.log));
+  const kind = engine.cardKind(g.lastDiscard.card);
+  assert(kind === 12 || kind === 22, '电脑应打「尔」或「知」，实际 ' + engine.charOf(kind));
+  assert.strictEqual(engine.tingKinds(g, 1).length, 1, '电脑报听后应处于听牌状态');
+  flushTimers();
+});
+
+test('点炮包三家结算：弹窗显示包三家与加番说明，积分与引擎一致', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 玩家 0：已亮 1 个提，手牌 10 张听「上」；玩家 1（阿福）打出第 4 张「上」点炮
+  g.players[0].melds = [{ type: 'ti', kinds: [5, 5, 5, 5], from: 0 }];
+  g.players[0].hand = [4, 8, 12, 13, 14, 24, 25, 26, 36, 37];
+  g.players[1].hand = [0, 16, 17, 20, 21, 28, 29, 40, 41, 44, 45, 52, 53];
+  g.players[2].hand = [16, 17, 20, 21, 28, 29, 40, 41, 44, 45, 52, 53, 56];
+  g.turn = 1;
+  g.phase = 'discard';
+  g.lastDiscard = null;
+  page.setData({ selectedId: -1, resultVisible: false, result: null });
+
+  const claims = engine.discardCard(g, 0);
+  assert.strictEqual(claims[0].type, 'win');
+  assert.strictEqual(claims[0].player, 0);
+  page.afterDiscard(claims);
+  assert.strictEqual(page.data.showClaimBar, true, '人类应收到「胡」操作条');
+  const hu = page.data.claimOptions.find(function (o) { return o.type === 'win'; });
+  assert(hu, '操作条应有胡');
+  page.onClaimTap({ currentTarget: { dataset: { idx: hu.idx } } });
+
+  assert.strictEqual(g.phase, 'over');
+  assert.deepStrictEqual(g.result.deltas, [8, -8, 0], '1 个提（fan=1）点炮包三家：+8 / -8 / 0');
+  assert.strictEqual(page.data.resultVisible, true);
+  assert.strictEqual(page.data.result.title, '你胡牌');
+  assert(page.data.result.sub.indexOf('阿福 点炮包三家') === 0, '结算副标题：' + page.data.result.sub);
+  assert(page.data.result.sub.indexOf('加番：提/跑 1，共 1 番') >= 0, '应写明加番构成：' + page.data.result.sub);
+  const lines = page.data.result.lines;
+  assert.strictEqual(lines[0].deltaText, '+8');
+  assert.strictEqual(lines[1].deltaText, '-8');
+  assert.strictEqual(lines[2].deltaText, '±0', '第三家不输不赢');
+  assert.strictEqual(lines[0].isWinner, true);
+  const stats = store.sdq_zhipai_stats;
+  assert(stats && stats.games >= 1, '战绩应计入');
+});
+
+console.log('\n[6] 生命周期');
 
 test('onUnload 后不再触发任何延迟回调', function () {
   timers.clear();

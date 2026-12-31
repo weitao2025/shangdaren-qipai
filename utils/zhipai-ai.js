@@ -163,10 +163,43 @@ function chooseSelfDeclare(state, playerIdx) {
   return options[0];
 }
 
+/**
+ * 报听决策：若存在「打出后即可听牌」的打法，选一个最有利的打出并报听。
+ * 打分 = 打出后手牌的局势分 + 0.2 × 听牌张数（听口越多越好）+ 微扰打破平局。
+ * @returns 要打出的牌 id；没有听牌打法（或已报听 / 非自己回合）返回 -1
+ */
+function chooseTingDiscard(state, playerIdx) {
+  const player = state.players[playerIdx];
+  if (state.phase !== 'discard' || state.turn !== playerIdx) return -1;
+  if (player.reportedTing) return -1;
+  const options = engine.tingDiscardOptions(state, playerIdx);
+  if (!options || options.length === 0) return -1;
+  const counts = engine.countsFromCards(player.hand);
+  let bestKind = -1;
+  let bestScore = -Infinity;
+  for (let i = 0; i < options.length; i++) {
+    const k = options[i];
+    counts[k] -= 1;
+    const waits = engine.tingKindsFromCounts(counts, player.melds.length).length;
+    const score = evalCounts(counts) + waits * 0.2 + Math.random() * 0.01;
+    counts[k] += 1;
+    if (score > bestScore + 1e-9) {
+      bestScore = score;
+      bestKind = k;
+    }
+  }
+  if (bestKind < 0) return -1;
+  for (let i = 0; i < player.hand.length; i++) {
+    if (engine.cardKind(player.hand[i]) === bestKind) return player.hand[i];
+  }
+  return -1;
+}
+
 module.exports = {
   groupValue: groupValue,
   evalCounts: evalCounts,
   chooseDiscard: chooseDiscard,
   chooseClaim: chooseClaim,
-  chooseSelfDeclare: chooseSelfDeclare
+  chooseSelfDeclare: chooseSelfDeclare,
+  chooseTingDiscard: chooseTingDiscard
 };

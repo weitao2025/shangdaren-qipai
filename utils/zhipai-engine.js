@@ -23,18 +23,26 @@
  *   牌数不变式：提 / 跑 + 补牌后，当前出牌者手牌 = 14 - 3 × 面子数（含 4 张面子按 1 个计），
  *   出牌后回到 13 - 3 × 面子数。
  *
+ * 【报听（听牌加番）】
+ *   自己出牌阶段，若打出某张牌后剩余手牌即可听牌，可声明「报听」：
+ *   discardCard(state, cardId, true) —— 打出该牌并锁定报听状态（player.reportedTing = true）。
+ *   报听后手牌锁定：轮到自己时只能「摸什么打什么」（只能打出刚摸到 / 补到的牌，即 player.lastDrawn），
+ *   且不能再吃、碰、跑、提（selfDeclareOptions 返回空、getClaims 不再给该玩家非胡选项）；
+ *   别人打出的牌若能胡仍可点炮胡。报听不可撤销，直到本局结束。
+ *   报听玩家胡牌时视为多 1 个「番」。
+ *
  * 【流程】
- *   出牌 discardCard() 返回可响应的 claims（已按优先级 胡 > 跑 > 碰 > 吃 排好序，
- *   同类按出牌者下家起的座次顺序）；调用方决定接受哪些 claim 后交
- *   resolveClaims() 结算；无人要牌则轮到下家摸牌（phase = 'draw'）。
- *   自己回合声明提 / 跑用 selfDeclareOptions() + declareSelf()。
+ *   出牌 discardCard(state, cardId[, reportTing]) 返回可响应的 claims（已按优先级
+ *   胡 > 跑 > 碰 > 吃 排好序，同类按出牌者下家起的座次顺序）；调用方决定接受哪些
+ *   claim 后交 resolveClaims() 结算；无人要牌则轮到下家摸牌（phase = 'draw'）。
+ *   自己回合声明提 / 跑用 selfDeclareOptions() + declareSelf()；
+ *   可报听的出牌用 tingDiscardOptions() 查询。
  *   phase: 'discard' 当前玩家需出牌 | 'draw' 当前玩家需摸牌 | 'over' 本局结束。
  *
  * 【计分（纯娱乐积分，与任何金钱无关）】
- *   自摸：赢家 +6，其余两家各 -3；
- *   点炮：赢家 +3，点炮者 -3，另一家 0；
- *   提 / 跑加番：赢家每有 1 个提或跑（4 张面子），自摸时赢家再 +2、其余两家各再 -1；
- *               点炮时赢家再 +2、点炮者再 -2；
+ *   番数 fan = 赢家已亮出的提 / 跑个数 +（赢家已报听则 +1）。
+ *   自摸：赢家 +6 + 2 × fan，其余两家各 -(3 + fan)；
+ *   点炮包三家：谁点炮谁包赔三家 —— 赢家 +6 + 2 × fan，点炮者 -(6 + 2 × fan)，另一家 0；
  *   流局：三家各 0。
  *   （任意结果三家积分之和恒为 0）
  */
@@ -158,19 +166,43 @@ function canSelfWin(state, playerIdx) {
   return canWinWith(handCounts(player), player.melds.length);
 }
 
+/** 由计数数组 + 已亮面子数计算听牌字序号（手牌数应为 13 - 3 × 面子数） */
+function tingKindsFromCounts(counts, meldsCount) {
+  const result = [];
+  const work = counts.slice();
+  for (let k = 0; k < KIND_COUNT; k++) {
+    // 最多 4 张，手上已有 4 张时不可能再摸到第 5 张
+    if (work[k] >= COPIES) continue;
+    work[k] += 1;
+    if (canWinWith(work, meldsCount)) result.push(k);
+    work[k] -= 1;
+  }
+  return result;
+}
+
 /** 玩家在出牌前（手牌 13 - 3 × 面子数）的所有听牌字序号 */
 function tingKinds(state, playerIdx) {
   const player = state.players[playerIdx];
+  return tingKindsFromCounts(handCounts(player), player.melds.length);
+}
+
+/**
+ * 出牌阶段：打出后可让剩余手牌听牌的字序号列表（手牌 14 - 3 × 面子数）。
+ * 已报听 / 非自己出牌阶段返回空数组。
+ */
+function tingDiscardOptions(state, playerIdx) {
+  const player = state.players[playerIdx];
+  if (state.phase !== 'discard' || state.turn !== playerIdx) return [];
+  if (player.reportedTing) return [];
   const counts = handCounts(player);
-  const result = [];
+  const options = [];
   for (let k = 0; k < KIND_COUNT; k++) {
-    // 最多 4 张，手上已有 4 张时不可能再摸到第 5 张
-    if (counts[k] >= COPIES) continue;
-    counts[k] += 1;
-    if (canWinWith(counts, player.melds.length)) result.push(k);
+    if (counts[k] === 0) continue;
     counts[k] -= 1;
+    if (tingKindsFromCounts(counts, player.melds.length).length > 0) options.push(k);
+    counts[k] += 1;
   }
-  return result;
+  return options;
 }
 
 /** 以 kind 为被吃牌时，手牌中可组成顺子的两张牌组合（仅同组内） */
@@ -215,7 +247,9 @@ function createGame(options) {
       isHuman: p === humanIndex,
       hand: [],
       melds: [],
-      score: 0
+      score: 0,
+      reportedTing: false, // 是否已报听（听牌加番，报听后只能摸什么打什么）
+      lastDrawn: null      // 本回合刚摸到 / 补到的牌 id（报听后只允许打出它）
     });
   }
 
@@ -263,6 +297,7 @@ function drawForCurrent(state) {
   const player = state.players[state.turn];
   const card = state.wall.pop();
   player.hand.push(card);
+  player.lastDrawn = card;
   sortHand(player.hand);
   state.phase = 'discard';
   return card;
@@ -290,6 +325,14 @@ function tripletSetCount(player) {
 }
 
 /**
+ * 赢家番数：已亮出的提 / 跑个数 +（已报听则 +1）。
+ * 计分时 fan 每 +1：自摸赢家 +2、其余两家各 -1；点炮包三家时赢家 +2、点炮者 -2。
+ */
+function fanCount(player) {
+  return tripletSetCount(player) + (player.reportedTing ? 1 : 0);
+}
+
+/**
  * 补一张牌（提 / 跑之后）：
  * 把补到的牌放进手牌，并把出牌权交回 playerIdx；若牌墩已空则流局。
  * @returns 补到的牌 id；流局（或 phase 已结束）返回 null
@@ -303,6 +346,7 @@ function drawReplacement(state, playerIdx) {
   const player = state.players[playerIdx];
   const card = state.wall.pop();
   player.hand.push(card);
+  player.lastDrawn = card;
   sortHand(player.hand);
   state.turn = playerIdx;
   state.phase = 'discard';
@@ -313,9 +357,11 @@ function drawReplacement(state, playerIdx) {
  * 当前出牌者可以「提 / 跑」的选项（只在自己的出牌阶段调用）：
  *   · 手上 4 张同字 → { type: 'ti', kind }
  *   · 之前碰过该字且手上摸到第 4 张 → { type: 'pao', kind, mode: 'upgrade' }
+ * 已报听的玩家手牌锁定，返回空数组。
  */
 function selfDeclareOptions(state, playerIdx) {
   const player = state.players[playerIdx];
+  if (player.reportedTing) return [];
   const counts = handCounts(player);
   const options = [];
   for (let k = 0; k < KIND_COUNT; k++) {
@@ -337,6 +383,7 @@ function selfDeclareOptions(state, playerIdx) {
 function declareSelf(state, playerIdx, kind, type) {
   if (state.phase !== 'discard' || state.turn !== playerIdx) return null;
   const player = state.players[playerIdx];
+  if (player.reportedTing) return null; // 已报听：手牌锁定，不能再提 / 跑
   const counts = handCounts(player);
   if (type === 'ti') {
     if (counts[kind] < COPIES) return null;
@@ -383,43 +430,62 @@ function getClaims(state, fromPlayer, card) {
   // 跑：优先于碰（4 张 > 3 张），按座次顺序
   //   · mode 'upgrade'：已碰过该字，拿到第 4 张 → 把碰升级成 4 张
   //   · mode 'hand'：手上已有 3 张该字 → 用这 3 张 + 打出的第 4 张凑成 4 张
+  //   已报听的玩家手牌锁定，不能要牌
   for (let d = 1; d < PLAYER_COUNT; d++) {
     const p = (fromPlayer + d) % PLAYER_COUNT;
     const player = state.players[p];
+    if (player.reportedTing) continue;
     if (pongMeldOf(player, kind)) {
       paos.push({ player: p, type: 'pao', kind: kind, mode: 'upgrade' });
     } else if (handCounts(player)[kind] >= 3) {
       paos.push({ player: p, type: 'pao', kind: kind, mode: 'hand' });
     }
   }
-  // 碰：任意其他玩家，手上有 2 张同字；有 3 张时只给「跑」（跑严格更优）
+  // 碰：任意其他玩家，手上有 2 张同字；有 3 张时只给「跑」（跑严格更优）；报听后不能碰
   for (let d = 1; d < PLAYER_COUNT; d++) {
     const p = (fromPlayer + d) % PLAYER_COUNT;
-    const counts = handCounts(state.players[p]);
+    const player = state.players[p];
+    if (player.reportedTing) continue;
+    const counts = handCounts(player);
     if (counts[kind] === 2) {
       pongs.push({ player: p, type: 'pong', kind: kind });
     }
   }
-  // 吃：只有下家可以吃
+  // 吃：只有下家可以吃；报听后不能吃
   const next = (fromPlayer + 1) % PLAYER_COUNT;
-  const nextCounts = handCounts(state.players[next]);
-  const options = chowOptions(kind, nextCounts);
-  for (let i = 0; i < options.length; i++) {
-    chows.push({ player: next, type: 'chow', kind: kind, cards: options[i] });
+  if (!state.players[next].reportedTing) {
+    const nextCounts = handCounts(state.players[next]);
+    const options = chowOptions(kind, nextCounts);
+    for (let i = 0; i < options.length; i++) {
+      chows.push({ player: next, type: 'chow', kind: kind, cards: options[i] });
+    }
   }
   return wins.concat(paos, pongs, chows);
 }
 
 /**
  * 当前玩家打出一张手牌，返回可响应列表。
+ * @param {boolean} [reportTing] 是否同时「报听」：要求打出这张后剩余手牌已听牌，
+ *        成功后该玩家进入报听锁定状态（只能摸什么打什么、不能再吃碰跑提，胡牌 +1 番）。
+ *        不满足报听条件时不做任何修改并返回 null。
  * 之后调用方需调用 resolveClaims() 完成结算。
  */
-function discardCard(state, cardId) {
+function discardCard(state, cardId, reportTing) {
   if (state.phase !== 'discard') return null;
   const player = state.players[state.turn];
   const idx = player.hand.indexOf(cardId);
   if (idx < 0) return null;
+  // 报听后手牌锁定：只能打出刚摸到 / 补到的那张牌（摸什么打什么）
+  if (player.reportedTing && cardId !== player.lastDrawn) return null;
+  const wantReport = !!reportTing && !player.reportedTing;
+  if (wantReport) {
+    const counts = handCounts(player);
+    counts[cardKind(cardId)] -= 1;
+    if (tingKindsFromCounts(counts, player.melds.length).length === 0) return null;
+    player.reportedTing = true;
+  }
   player.hand.splice(idx, 1);
+  player.lastDrawn = null;
   state.lastDiscard = { player: state.turn, card: cardId };
   return getClaims(state, state.turn, cardId);
 }
@@ -448,10 +514,10 @@ function applyClaim(state, claim) {
   if (claim.type === 'win') {
     const from = state.lastDiscard ? state.lastDiscard.player : -1;
     const deltas = new Array(PLAYER_COUNT).fill(0);
-    // 点炮：赢家 +3，点炮者 -3；赢家每个提 / 跑再加 2 分（由点炮者承担）
-    const bonus = 2 * tripletSetCount(player);
-    deltas[claim.player] += 3 + bonus;
-    if (from >= 0) deltas[from] -= 3 + bonus;
+    // 点炮包三家：点炮者一人按自摸口径赔付 —— 赢家 +6 + 2×fan，点炮者 -(6 + 2×fan)，另一家 0
+    const pay = 6 + 2 * fanCount(player);
+    deltas[claim.player] += pay;
+    if (from >= 0) deltas[from] -= pay;
     applyDeltas(state, deltas);
     state.phase = 'over';
     state.result = {
@@ -465,6 +531,7 @@ function applyClaim(state, claim) {
   }
   if (claim.type === 'pao') {
     // 跑：4 张同字成面子，然后补 1 张牌再出牌
+    player.lastDrawn = null;
     if (claim.mode === 'upgrade') {
       const meld = pongMeldOf(player, claim.kind);
       if (meld) {
@@ -485,6 +552,7 @@ function applyClaim(state, claim) {
     return;
   }
   if (claim.type === 'pong') {
+    player.lastDrawn = null;
     removeKindsFromHand(player, [claim.kind, claim.kind]);
     player.melds.push({
       type: 'pong',
@@ -492,6 +560,7 @@ function applyClaim(state, claim) {
       from: state.lastDiscard ? state.lastDiscard.player : -1
     });
   } else if (claim.type === 'chow') {
+    player.lastDrawn = null;
     removeKindsFromHand(player, claim.cards);
     const kinds = claim.cards.concat([claim.kind]).sort(function (a, b) { return a - b; });
     player.melds.push({
@@ -525,14 +594,14 @@ function resolveClaims(state, claims, accepted) {
 }
 
 /**
- * 自摸胡牌：赢家 +6，其余两家各 -3；
- * 赢家每个提 / 跑再加 2 分，其余两家各再 -1（三家合计仍为 0）。
+ * 自摸胡牌：赢家 +6 + 2×fan，其余两家各 -(3 + fan)（三家合计为 0）。
+ * fan = 赢家的提/跑个数 +（已报听则 +1）。
  */
 function selfWin(state, playerIdx) {
-  const bonus = 2 * tripletSetCount(state.players[playerIdx]);
+  const fan = fanCount(state.players[playerIdx]);
   const deltas = new Array(PLAYER_COUNT).fill(0);
   for (let p = 0; p < PLAYER_COUNT; p++) {
-    deltas[p] = p === playerIdx ? 6 + bonus : -3 - bonus / 2;
+    deltas[p] = p === playerIdx ? 6 + 2 * fan : -3 - fan;
   }
   applyDeltas(state, deltas);
   state.phase = 'over';
@@ -582,12 +651,15 @@ module.exports = {
   handCounts: handCounts,
   canSelfWin: canSelfWin,
   tingKinds: tingKinds,
+  tingKindsFromCounts: tingKindsFromCounts,
+  tingDiscardOptions: tingDiscardOptions,
   chowOptions: chowOptions,
   createGame: createGame,
   sortHand: sortHand,
   drawForCurrent: drawForCurrent,
   pongMeldOf: pongMeldOf,
   tripletSetCount: tripletSetCount,
+  fanCount: fanCount,
   drawReplacement: drawReplacement,
   selfDeclareOptions: selfDeclareOptions,
   declareSelf: declareSelf,

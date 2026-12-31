@@ -18,6 +18,7 @@
           <view class="opponent-name">
             {{item.name}}
             <text wx:if="{{item.isTurn}}" class="turn-dot">出牌中</text>
+            <text wx:if="{{item.reportedTing}}" class="ting-badge">已报听</text>
           </view>
           <view class="opponent-sub">手牌 {{item.handCount}} 张 · 积分 {{item.score}}</view>
         </view>
@@ -55,7 +56,7 @@
   <!-- 我的手牌区 -->
   <view class="me panel">
     <view class="me-head">
-      <view class="me-who font-kai">你<text class="me-score">积分 {{me.score}}</text></view>
+      <view class="me-who font-kai">你<text class="me-score">积分 {{me.score}}</text><text wx:if="{{reportedTing}}" class="ting-badge">已报听</text></view>
       <view class="me-melds">
         <text
           wx:for="{{me.melds}}"
@@ -70,7 +71,7 @@
       <view
         wx:for="{{me.hand}}"
         wx:key="id"
-        class="card {{item.red ? 'card--red' : ''}} {{item.selected ? 'card--selected' : ''}}"
+        class="card {{item.red ? 'card--red' : ''}} {{item.selected ? 'card--selected' : ''}} {{item.tingable ? 'card--tingable' : ''}} {{item.disabled ? 'card--disabled' : ''}}"
         data-id="{{item.id}}"
         bindtap="onCardTap"
         hover-class="card--hover"
@@ -90,10 +91,15 @@
         bindtap="onDeclareTap"
       >{{item.label}}</view>
       <view
+        wx:if="{{canReportTing}}"
+        class="btn btn-sm action-btn {{tingMode ? 'btn-ti' : 'btn-ting'}}"
+        bindtap="onReportTingTap"
+      >{{tingMode ? '取消报听' : '报听'}}</view>
+      <view
         wx:if="{{canDiscard}}"
-        class="btn btn-sm action-btn {{selectedId >= 0 ? 'btn-gold' : 'btn-ghost'}}"
+        class="btn btn-sm action-btn {{selectedId >= 0 || tingMode ? 'btn-gold' : 'btn-ghost'}}"
         bindtap="onDiscardTap"
-      >{{selectedId >= 0 ? '打出选中的牌' : '点选一张手牌'}}</view>
+      >{{tingMode ? (selectedId >= 0 ? '报听并打出这张' : '报听：选金边牌') : (selectedId >= 0 ? '打出选中的牌' : '点选一张手牌')}}</view>
       <view wx:if="{{!canDiscard && !canSelfWin}}" class="waiting">等待其他玩家行动…</view>
     </view>
   </view>

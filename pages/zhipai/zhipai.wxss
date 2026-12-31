@@ -300,6 +300,21 @@
   box-shadow: inset 0 0 0 4rpx var(--gold), 0 12rpx 0 #bfa87a, 0 16rpx 26rpx rgba(0, 0, 0, 0.45);
 }
 
+/* 报听选牌模式：打出后能听牌的牌描金边 */
+.card--tingable {
+  box-shadow: inset 0 0 0 5rpx var(--gold), 0 0 22rpx rgba(230, 192, 106, 0.55), 0 6rpx 0 #bfa87a;
+}
+
+/* 不可出的牌（报听后非摸牌张 / 报听模式下不能听牌的张） */
+.card--disabled {
+  opacity: 0.42;
+}
+
+.card--tingable.card--selected {
+  opacity: 1;
+  transform: translateY(-18rpx);
+}
+
 /* 操作区 */
 .action-row {
   display: flex;
@@ -321,6 +336,28 @@
   color: #ffe6b0;
   border: 2rpx solid var(--gold-2);
   box-shadow: 0 6rpx 0 #4a130d, 0 8rpx 16rpx rgba(0, 0, 0, 0.35);
+}
+
+/* 「报听」按钮：墨蓝描金，和提/跑、普通出牌区分开 */
+.btn-ting {
+  background: linear-gradient(180deg, #22506e 0%, #16374e 100%);
+  color: #ffe6b0;
+  border: 2rpx solid var(--gold-2);
+  box-shadow: 0 6rpx 0 #0d2233, 0 8rpx 16rpx rgba(0, 0, 0, 0.35);
+}
+
+.ting-badge {
+  display: inline-block;
+  margin-left: 8rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: linear-gradient(180deg, #22506e, #16374e);
+  border: 1rpx solid var(--gold-2);
+  color: #ffe6b0;
+  font-family: -apple-system, 'PingFang SC', sans-serif;
+  font-size: 20rpx;
+  font-weight: 500;
+  vertical-align: middle;
 }
 
 .waiting {
