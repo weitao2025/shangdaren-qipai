@@ -10,17 +10,31 @@
  * 【人数】3 人（1 人类 + 2 AI）：庄家 14 张，闲家各 13 张，牌墩 56 张。
  *
  * 【胡牌】4 个面子 + 1 对将。面子 = 刻子（同字 3 张）或顺子（同组连续 3 字）。
- *   已吃/碰出的面子计入 4 个之内。手牌数始终满足：13 - 3 × 已亮面子数。
+ *   已吃/碰/提/跑出的面子计入 4 个之内。手牌数始终满足：13 - 3 × 已亮面子数。
+ *
+ * 【提 / 跑（4 张同字，占 1 个面子名额，但消耗 4 张牌，因此必须补 1 张牌）】
+ *   提：自己手上凑齐 4 张同字（起手即有，或摸到第 4 张），在出牌阶段声明为面子，
+ *       随后从牌墩补 1 张，再出牌。
+ *   跑：两种来源，结算相同——
+ *       · 手上已有 3 张同字，别家打出第 4 张（或自己摸到第 4 张，此时即「提」）；
+ *       · 之前碰过某字，自己摸到 / 别家打出第 4 张，把碰升级为 4 张。
+ *       跑之后同样从牌墩补 1 张，再出牌。
+ *   补牌时牌墩若已空，则本局流局。
+ *   牌数不变式：提 / 跑 + 补牌后，当前出牌者手牌 = 14 - 3 × 面子数（含 4 张面子按 1 个计），
+ *   出牌后回到 13 - 3 × 面子数。
  *
  * 【流程】
- *   出牌 discardCard() 返回可响应的 claims（已按优先级 胡 > 碰 > 吃 排好序，
+ *   出牌 discardCard() 返回可响应的 claims（已按优先级 胡 > 跑 > 碰 > 吃 排好序，
  *   同类按出牌者下家起的座次顺序）；调用方决定接受哪些 claim 后交
  *   resolveClaims() 结算；无人要牌则轮到下家摸牌（phase = 'draw'）。
+ *   自己回合声明提 / 跑用 selfDeclareOptions() + declareSelf()。
  *   phase: 'discard' 当前玩家需出牌 | 'draw' 当前玩家需摸牌 | 'over' 本局结束。
  *
  * 【计分（纯娱乐积分，与任何金钱无关）】
  *   自摸：赢家 +6，其余两家各 -3；
  *   点炮：赢家 +3，点炮者 -3，另一家 0；
+ *   提 / 跑加番：赢家每有 1 个提或跑（4 张面子），自摸时赢家再 +2、其余两家各再 -1；
+ *               点炮时赢家再 +2、点炮者再 -2；
  *   流局：三家各 0。
  *   （任意结果三家积分之和恒为 0）
  */
@@ -254,13 +268,105 @@ function drawForCurrent(state) {
   return card;
 }
 
+/* ------------------------------ 提 / 跑（4 张同字） ------------------------------ */
+
+/** 找玩家已亮出的「碰」面子（用于升级成跑） */
+function pongMeldOf(player, kind) {
+  for (let i = 0; i < player.melds.length; i++) {
+    const m = player.melds[i];
+    if (m.type === 'pong' && m.kinds[0] === kind) return m;
+  }
+  return null;
+}
+
+/** 统计某玩家已亮出的提 / 跑（4 张面子）数量，用于加番计分 */
+function tripletSetCount(player) {
+  let n = 0;
+  for (let i = 0; i < player.melds.length; i++) {
+    const t = player.melds[i].type;
+    if (t === 'ti' || t === 'pao') n += 1;
+  }
+  return n;
+}
+
 /**
- * 计算某张打出的牌可触发的全部响应（按优先级排序：胡 → 碰 → 吃，同类按座次顺序）
- * @returns Array<{ player, type: 'win'|'pong'|'chow', kind, cards?: number[] }>
+ * 补一张牌（提 / 跑之后）：
+ * 把补到的牌放进手牌，并把出牌权交回 playerIdx；若牌墩已空则流局。
+ * @returns 补到的牌 id；流局（或 phase 已结束）返回 null
+ */
+function drawReplacement(state, playerIdx) {
+  if (state.phase === 'over') return null;
+  if (state.wall.length === 0) {
+    finishDraw(state);
+    return null;
+  }
+  const player = state.players[playerIdx];
+  const card = state.wall.pop();
+  player.hand.push(card);
+  sortHand(player.hand);
+  state.turn = playerIdx;
+  state.phase = 'discard';
+  return card;
+}
+
+/**
+ * 当前出牌者可以「提 / 跑」的选项（只在自己的出牌阶段调用）：
+ *   · 手上 4 张同字 → { type: 'ti', kind }
+ *   · 之前碰过该字且手上摸到第 4 张 → { type: 'pao', kind, mode: 'upgrade' }
+ */
+function selfDeclareOptions(state, playerIdx) {
+  const player = state.players[playerIdx];
+  const counts = handCounts(player);
+  const options = [];
+  for (let k = 0; k < KIND_COUNT; k++) {
+    if (counts[k] >= COPIES) {
+      options.push({ type: 'ti', kind: k });
+    } else if (counts[k] >= 1 && pongMeldOf(player, k)) {
+      options.push({ type: 'pao', kind: k, mode: 'upgrade' });
+    }
+  }
+  return options;
+}
+
+/**
+ * 声明提 / 跑（自己回合：起手四张、摸到第 4 张、碰后摸到第 4 张）
+ * 提：手牌 4 张同字整体亮出为面子；跑：碰 + 手上的第 4 张升级为 4 张面子。
+ * 之后自动补 1 张牌，出牌权仍在 playerIdx（可继续提 / 跑 / 自摸 / 出牌）。
+ * @returns 补到的牌 id；不满足条件或补牌时流局返回 null
+ */
+function declareSelf(state, playerIdx, kind, type) {
+  if (state.phase !== 'discard' || state.turn !== playerIdx) return null;
+  const player = state.players[playerIdx];
+  const counts = handCounts(player);
+  if (type === 'ti') {
+    if (counts[kind] < COPIES) return null;
+    removeKindsFromHand(player, [kind, kind, kind, kind]);
+    player.melds.push({
+      type: 'ti',
+      kinds: [kind, kind, kind, kind],
+      from: playerIdx
+    });
+  } else if (type === 'pao') {
+    const meld = pongMeldOf(player, kind);
+    if (!meld || counts[kind] < 1) return null;
+    removeKindsFromHand(player, [kind]);
+    meld.type = 'pao';
+    meld.kinds = [kind, kind, kind, kind];
+    meld.claimedFrom = playerIdx;
+  } else {
+    return null;
+  }
+  return drawReplacement(state, playerIdx);
+}
+
+/**
+ * 计算某张打出的牌可触发的全部响应（按优先级排序：胡 → 跑 → 碰 → 吃，同类按座次顺序）
+ * @returns Array<{ player, type: 'win'|'pao'|'pong'|'chow', kind, cards?: number[], mode?: string }>
  */
 function getClaims(state, fromPlayer, card) {
   const kind = cardKind(card);
   const wins = [];
+  const paos = [];
   const pongs = [];
   const chows = [];
 
@@ -274,11 +380,23 @@ function getClaims(state, fromPlayer, card) {
       wins.push({ player: p, type: 'win', kind: kind });
     }
   }
-  // 碰：任意其他玩家，按座次顺序
+  // 跑：优先于碰（4 张 > 3 张），按座次顺序
+  //   · mode 'upgrade'：已碰过该字，拿到第 4 张 → 把碰升级成 4 张
+  //   · mode 'hand'：手上已有 3 张该字 → 用这 3 张 + 打出的第 4 张凑成 4 张
+  for (let d = 1; d < PLAYER_COUNT; d++) {
+    const p = (fromPlayer + d) % PLAYER_COUNT;
+    const player = state.players[p];
+    if (pongMeldOf(player, kind)) {
+      paos.push({ player: p, type: 'pao', kind: kind, mode: 'upgrade' });
+    } else if (handCounts(player)[kind] >= 3) {
+      paos.push({ player: p, type: 'pao', kind: kind, mode: 'hand' });
+    }
+  }
+  // 碰：任意其他玩家，手上有 2 张同字；有 3 张时只给「跑」（跑严格更优）
   for (let d = 1; d < PLAYER_COUNT; d++) {
     const p = (fromPlayer + d) % PLAYER_COUNT;
     const counts = handCounts(state.players[p]);
-    if (counts[kind] >= 2) {
+    if (counts[kind] === 2) {
       pongs.push({ player: p, type: 'pong', kind: kind });
     }
   }
@@ -289,7 +407,7 @@ function getClaims(state, fromPlayer, card) {
   for (let i = 0; i < options.length; i++) {
     chows.push({ player: next, type: 'chow', kind: kind, cards: options[i] });
   }
-  return wins.concat(pongs, chows);
+  return wins.concat(paos, pongs, chows);
 }
 
 /**
@@ -330,8 +448,10 @@ function applyClaim(state, claim) {
   if (claim.type === 'win') {
     const from = state.lastDiscard ? state.lastDiscard.player : -1;
     const deltas = new Array(PLAYER_COUNT).fill(0);
-    deltas[claim.player] += 3;
-    if (from >= 0) deltas[from] -= 3;
+    // 点炮：赢家 +3，点炮者 -3；赢家每个提 / 跑再加 2 分（由点炮者承担）
+    const bonus = 2 * tripletSetCount(player);
+    deltas[claim.player] += 3 + bonus;
+    if (from >= 0) deltas[from] -= 3 + bonus;
     applyDeltas(state, deltas);
     state.phase = 'over';
     state.result = {
@@ -341,6 +461,27 @@ function applyClaim(state, claim) {
       from: from,
       deltas: deltas
     };
+    return;
+  }
+  if (claim.type === 'pao') {
+    // 跑：4 张同字成面子，然后补 1 张牌再出牌
+    if (claim.mode === 'upgrade') {
+      const meld = pongMeldOf(player, claim.kind);
+      if (meld) {
+        meld.type = 'pao';
+        meld.kinds = [claim.kind, claim.kind, claim.kind, claim.kind];
+        meld.claimedFrom = state.lastDiscard ? state.lastDiscard.player : -1;
+      }
+    } else {
+      removeKindsFromHand(player, [claim.kind, claim.kind, claim.kind]);
+      player.melds.push({
+        type: 'pao',
+        kinds: [claim.kind, claim.kind, claim.kind, claim.kind],
+        from: state.lastDiscard ? state.lastDiscard.player : -1
+      });
+    }
+    // 补牌；牌墩已空则流局（phase 变为 'over'）
+    drawReplacement(state, claim.player);
     return;
   }
   if (claim.type === 'pong') {
@@ -383,10 +524,16 @@ function resolveClaims(state, claims, accepted) {
   return null;
 }
 
-/** 自摸胡牌：赢家 +6，其余两家各 -3（三家合计为 0） */
+/**
+ * 自摸胡牌：赢家 +6，其余两家各 -3；
+ * 赢家每个提 / 跑再加 2 分，其余两家各再 -1（三家合计仍为 0）。
+ */
 function selfWin(state, playerIdx) {
+  const bonus = 2 * tripletSetCount(state.players[playerIdx]);
   const deltas = new Array(PLAYER_COUNT).fill(0);
-  for (let p = 0; p < PLAYER_COUNT; p++) deltas[p] = p === playerIdx ? 6 : -3;
+  for (let p = 0; p < PLAYER_COUNT; p++) {
+    deltas[p] = p === playerIdx ? 6 + bonus : -3 - bonus / 2;
+  }
   applyDeltas(state, deltas);
   state.phase = 'over';
   state.result = {
@@ -439,6 +586,11 @@ module.exports = {
   createGame: createGame,
   sortHand: sortHand,
   drawForCurrent: drawForCurrent,
+  pongMeldOf: pongMeldOf,
+  tripletSetCount: tripletSetCount,
+  drawReplacement: drawReplacement,
+  selfDeclareOptions: selfDeclareOptions,
+  declareSelf: declareSelf,
   getClaims: getClaims,
   discardCard: discardCard,
   resolveClaims: resolveClaims,

@@ -303,6 +303,7 @@
 /* 操作区 */
 .action-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   margin-top: 14rpx;
@@ -310,8 +311,16 @@
 }
 
 .action-btn {
-  margin: 0 10rpx;
-  min-width: 240rpx;
+  margin: 6rpx 8rpx;
+  min-width: 220rpx;
+}
+
+/* 「提 / 跑」按钮：暗红描金，与普通按钮区分 */
+.btn-ti {
+  background: linear-gradient(180deg, #a4342a 0%, #7a2119 100%);
+  color: #ffe6b0;
+  border: 2rpx solid var(--gold-2);
+  box-shadow: 0 6rpx 0 #4a130d, 0 8rpx 16rpx rgba(0, 0, 0, 0.35);
 }
 
 .waiting {

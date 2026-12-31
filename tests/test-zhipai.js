@@ -98,12 +98,21 @@ function assertInvariants(state) {
     p.hand.forEach(addCard);
     p.melds.forEach(function (m) {
       const kinds = m.kinds.slice().sort(function (a, b) { return a - b; });
-      assert.strictEqual(kinds.length, 3, '面子必须 3 张');
-      const isPong = kinds[0] === kinds[1] && kinds[1] === kinds[2];
-      const base = Math.floor(kinds[0] / 3) * 3;
-      const isChow = kinds[1] === kinds[0] + 1 && kinds[2] === kinds[1] + 1
-        && kinds[0] >= base && kinds[2] < base + 3;
-      assert(isPong || isChow, '非法面子 ' + JSON.stringify(m));
+      if (m.type === 'chow') {
+        assert.strictEqual(kinds.length, 3, '吃面子必须 3 张');
+        const base = Math.floor(kinds[0] / 3) * 3;
+        assert(kinds[1] === kinds[0] + 1 && kinds[2] === kinds[1] + 1
+          && kinds[0] >= base && kinds[2] < base + 3, '非法顺子面子 ' + JSON.stringify(m));
+      } else if (m.type === 'pong') {
+        assert.strictEqual(kinds.length, 3, '碰面子必须 3 张');
+        assert(kinds[0] === kinds[1] && kinds[1] === kinds[2], '碰必须同字 ' + JSON.stringify(m));
+      } else if (m.type === 'ti' || m.type === 'pao') {
+        assert.strictEqual(kinds.length, 4, '提/跑面子必须 4 张');
+        assert(kinds[0] === kinds[1] && kinds[1] === kinds[2] && kinds[2] === kinds[3],
+          '提/跑必须 4 张同字 ' + JSON.stringify(m));
+      } else {
+        assert.fail('未知面子类型 ' + JSON.stringify(m));
+      }
       kinds.forEach(function (k) { kindCount[k] += 1; });
     });
     assert(p.melds.length <= 4, '面子数不能超过 4');
@@ -348,7 +357,243 @@ test('流局：牌墩为空、无法摸牌', function () {
   assert.deepStrictEqual(state.result.deltas, [0, 0, 0]);
 });
 
-console.log('\n[4] AI 行为');
+console.log('\n[4] 提 / 跑（4 张同字）');
+
+test('提：手上有 4 张同字，声明后亮出 4 张面子并补 1 张牌，仍是自己出牌', function () {
+  const state = makeState([
+    [0, 0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12], // 14 张：4 上 + 3 孔 + 化三千 + 3 七 + 礼
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [60, 61, 62];
+
+  const options = engine.selfDeclareOptions(state, 0);
+  assert.deepStrictEqual(options, [{ type: 'ti', kind: 0 }], '手牌 4 张上应只给出「提」选项');
+
+  const card = engine.declareSelf(state, 0, 0, 'ti');
+  assert.strictEqual(card, 62, '应补到牌墩顶那张牌');
+  const p0 = state.players[0];
+  assert.strictEqual(p0.melds.length, 1);
+  assert.strictEqual(p0.melds[0].type, 'ti');
+  assert.deepStrictEqual(p0.melds[0].kinds, [0, 0, 0, 0]);
+  assert.strictEqual(p0.hand.length, 11, '14 - 4 张亮出 + 1 张补牌 = 11');
+  assert.strictEqual(p0.hand.length + 3 * p0.melds.length, 14, '提+补牌后等效 14 张，可出牌');
+  assert.strictEqual(state.turn, 0);
+  assert.strictEqual(state.phase, 'discard');
+  assert.strictEqual(state.wall.length, 2);
+  // 补到牌后可以继续出牌
+  const claims = engine.discardCard(state, p0.hand[0]);
+  assert(claims !== null);
+  assert.strictEqual(p0.hand.length, 10);
+  assert.strictEqual(p0.hand.length + 3 * p0.melds.length, 13, '出牌后回到 13 张等效');
+});
+
+test('提：补牌时牌墩为空 → 流局', function () {
+  const state = makeState([
+    [0, 0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [];
+  const card = engine.declareSelf(state, 0, 0, 'ti');
+  assert.strictEqual(card, null);
+  assert.strictEqual(state.phase, 'over');
+  assert.strictEqual(state.result.type, 'draw');
+  assert.deepStrictEqual(state.result.deltas, [0, 0, 0]);
+});
+
+test('提：不满足条件（不足 4 张 / 不是自己回合）时拒绝且不改状态', function () {
+  const state = makeState([
+    [0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 12],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.wall = [60];
+  assert.strictEqual(engine.declareSelf(state, 0, 0, 'ti'), null, '只有 3 张不能提');
+  state.turn = 1;
+  assert.strictEqual(engine.declareSelf(state, 0, 0, 'ti'), null, '不是自己回合不能提');
+  assert.strictEqual(state.players[0].melds.length, 0);
+  assert.strictEqual(state.wall.length, 1, '拒绝时不应消耗牌墩');
+  assert.strictEqual(state.phase, 'discard');
+});
+
+test('跑（手上 3 张 + 别家打出第 4 张）：座位更靠后的跑 优先于 座位更靠前的吃', function () {
+  // 玩家 2 打出 上(0)：玩家 0 是下家可吃（大、人），玩家 1 手上有 3 张上可跑
+  const state = makeState([
+    [1, 2, 4, 4, 5, 5, 7, 7, 8, 8, 10, 10, 11],
+    [0, 0, 0, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16],
+    [0, 5, 6, 8, 11, 13, 14, 17, 19, 20, 21, 22, 23]
+  ]);
+  state.turn = 2;
+  state.wall = [62, 63, 64];
+  const claims = engine.discardCard(state, cardOfKind(state, 2, 0));
+  assert.strictEqual(claims[0].type, 'pao');
+  assert.strictEqual(claims[0].player, 1);
+  assert.strictEqual(claims[0].mode, 'hand');
+  assert.strictEqual(claims[1].type, 'chow');
+  assert.strictEqual(claims[1].player, 0);
+  // 两家都接受 → 跑 胜出（优先级 跑 > 吃）
+  const chosen = engine.resolveClaims(state, claims, [0, 1]);
+  assert.strictEqual(chosen.type, 'pao');
+  const p1 = state.players[1];
+  assert.strictEqual(p1.melds.length, 1);
+  assert.strictEqual(p1.melds[0].type, 'pao');
+  assert.deepStrictEqual(p1.melds[0].kinds, [0, 0, 0, 0]);
+  assert.strictEqual(p1.hand.length, 11, '13 - 3 张 + 1 张补牌 = 11');
+  assert.strictEqual(p1.hand.length + 3 * p1.melds.length, 14, '跑+补牌后等效 14 张，可出牌');
+  assert.strictEqual(state.turn, 1);
+  assert.strictEqual(state.phase, 'discard');
+  assert.strictEqual(state.wall.length, 2);
+  assert.strictEqual(state.players[0].melds.length, 0, '吃被跑压过，不应亮出');
+  assert.strictEqual(state.players[0].hand.length, 13, '吃没成立，手牌不变');
+});
+
+test('跑（碰后升级）：已有碰面子，别家打出第 4 张 → 升级为 4 张并补牌', function () {
+  const state = makeState([
+    [3, 3, 3, 6, 7, 8, 9, 9, 9, 12],           // 10 张 + 已碰 1 组 = 13
+    [0, 4, 4, 5, 5, 7, 7, 10, 10, 11, 13, 14, 15],
+    [4, 4, 5, 5, 7, 7, 10, 10, 13, 13, 14, 14, 15]
+  ]);
+  state.players[0].melds = [{ type: 'pong', kinds: [0, 0, 0], from: 2 }];
+  state.turn = 1;
+  state.wall = [62, 63];
+  const claims = engine.discardCard(state, cardOfKind(state, 1, 0));
+  assert.strictEqual(claims.length, 1, '只有玩家 0 能跑');
+  assert.strictEqual(claims[0].type, 'pao');
+  assert.strictEqual(claims[0].player, 0);
+  assert.strictEqual(claims[0].mode, 'upgrade');
+  engine.resolveClaims(state, claims, [0]);
+  const p0 = state.players[0];
+  assert.strictEqual(p0.melds.length, 1, '仍是 1 个面子，只是升级为 4 张');
+  assert.strictEqual(p0.melds[0].type, 'pao');
+  assert.strictEqual(p0.melds[0].kinds.length, 4);
+  assert.strictEqual(p0.hand.length, 11, '10 张 + 补牌 1 张');
+  assert.strictEqual(p0.hand.length + 3 * p0.melds.length, 14);
+  assert.strictEqual(state.turn, 0);
+  assert.strictEqual(state.phase, 'discard');
+});
+
+test('跑（碰后自己摸到第 4 张）：selfDeclareOptions 给出「跑」选项，声明后升级并补牌', function () {
+  const state = makeState([
+    [0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12],        // 11 张（摸牌后）+ 已碰 1 组
+    [1, 1, 2, 2, 4, 4, 5, 5, 10, 10, 11, 13, 14],
+    [15, 15, 16, 16, 17, 17, 18, 19, 20, 21, 22, 23, 8]
+  ]);
+  state.players[0].melds = [{ type: 'pong', kinds: [0, 0, 0], from: 2 }];
+  state.wall = [62, 63];
+  const options = engine.selfDeclareOptions(state, 0);
+  assert.deepStrictEqual(options, [{ type: 'pao', kind: 0, mode: 'upgrade' }]);
+  const card = engine.declareSelf(state, 0, 0, 'pao');
+  assert.strictEqual(card, 63);
+  const p0 = state.players[0];
+  assert.strictEqual(p0.melds[0].type, 'pao');
+  assert.strictEqual(p0.melds[0].kinds.length, 4);
+  assert.strictEqual(p0.hand.length, 11, '11 - 1 张 + 1 张补牌');
+  assert.strictEqual(p0.hand.length + 3 * p0.melds.length, 14);
+  assert.strictEqual(state.turn, 0);
+  assert.strictEqual(state.phase, 'discard');
+});
+
+test('优先级：胡 > 跑（同一张牌既能胡又能跑时，胡排在前）', function () {
+  // 玩家 0 手牌：上上上 大人 孔孔孔 化三千 七七 —— 打出「上」可成胡（顺子上大人+刻子上+孔刻+化三千+将七七）
+  // 同时手里有 3 张上，也可「跑」
+  const state = makeState([
+    [0, 0, 0, 1, 2, 3, 3, 3, 6, 7, 8, 9, 9],
+    [5, 5, 6, 6, 8, 8, 10, 10, 12, 12, 14, 14, 15],
+    [0, 4, 4, 7, 7, 11, 11, 13, 13, 16, 17, 18, 19]
+  ]);
+  state.turn = 2;
+  state.wall = [62, 63];
+  const claims = engine.discardCard(state, cardOfKind(state, 2, 0));
+  const p0Claims = claims.filter(function (c) { return c.player === 0; });
+  assert.strictEqual(p0Claims[0].type, 'win', '胡应排第一');
+  assert.strictEqual(p0Claims[1].type, 'pao', '跑紧随其后');
+  assert.strictEqual(p0Claims[1].mode, 'hand');
+  // 选择「跑」而不胡也允许：跑成立并补牌
+  const paoIdx = claims.indexOf(p0Claims[1]);
+  const chosen = engine.resolveClaims(state, claims, [paoIdx]);
+  assert.strictEqual(chosen.type, 'pao');
+  assert.strictEqual(state.phase, 'discard');
+  assert.strictEqual(state.turn, 0);
+});
+
+test('计分：自摸时每个提/跑 让赢家再 +2、其余两家各再 -1', function () {
+  const state = makeState([
+    [0, 1, 2, 3, 3, 3, 9, 9],                  // 8 张 = 2 面子 + 将，已亮 2 个 4 张面子
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.players[0].melds = [
+    { type: 'ti', kinds: [5, 5, 5, 5], from: 0 },
+    { type: 'pao', kinds: [12, 12, 12, 12], from: 1 }
+  ];
+  assert.strictEqual(engine.canSelfWin(state, 0), true);
+  engine.selfWin(state, 0);
+  assert.deepStrictEqual(state.result.deltas, [10, -5, -5], '2 个提/跑：6+4 / -3-2 / -3-2');
+});
+
+test('计分：点炮时每个提/跑 让赢家再 +2、点炮者再 -2', function () {
+  const state = makeState([
+    [1, 2, 3, 3, 3, 6, 7, 8, 9, 9],            // 10 张 = 3 面子 + 将，已亮 1 个提
+    [0, 4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  state.players[0].melds = [{ type: 'ti', kinds: [5, 5, 5, 5], from: 0 }];
+  state.turn = 1;
+  state.wall = [62];
+  const claims = engine.discardCard(state, cardOfKind(state, 1, 0));
+  assert.strictEqual(claims[0].type, 'win');
+  assert.strictEqual(claims[0].player, 0);
+  engine.resolveClaims(state, claims, [0]);
+  assert.deepStrictEqual(state.result.deltas, [5, -5, 0], '1 个提：3+2 / -3-2 / 0');
+});
+
+test('AI 自我声明：手上 4 张同字时 chooseSelfDeclare 返回「提」；有碰且摸到第 4 张返回「跑」', function () {
+  const s1 = makeState([
+    [0, 0, 0, 0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  const d1 = ai.chooseSelfDeclare(s1, 0);
+  assert.deepStrictEqual({ type: d1.type, kind: d1.kind }, { type: 'ti', kind: 0 });
+
+  const s2 = makeState([
+    [0, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12],
+    [1, 1, 2, 2, 4, 4, 5, 5, 10, 10, 11, 13, 14],
+    [15, 15, 16, 16, 17, 17, 18, 19, 20, 21, 22, 23, 8]
+  ]);
+  s2.players[0].melds = [{ type: 'pong', kinds: [0, 0, 0], from: 2 }];
+  const d2 = ai.chooseSelfDeclare(s2, 0);
+  assert.deepStrictEqual({ type: d2.type, kind: d2.kind, mode: d2.mode }, { type: 'pao', kind: 0, mode: 'upgrade' });
+
+  const s3 = makeState([
+    [0, 1, 2, 3, 3, 3, 6, 7, 8, 9, 9, 9, 12, 12],
+    [4, 4, 5, 5, 10, 10, 11, 11, 13, 13, 14, 14, 15],
+    [16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22]
+  ]);
+  assert.strictEqual(ai.chooseSelfDeclare(s3, 0), null, '没有可提/跑时应返回 null');
+});
+
+test('AI 决策：能跑必跑', function () {
+  const state = makeState([
+    [1, 2, 4, 4, 5, 5, 7, 7, 8, 8, 10, 10, 11],
+    [0, 0, 0, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16],
+    [0, 5, 6, 8, 11, 13, 14, 17, 19, 20, 21, 22, 23]
+  ]);
+  state.turn = 2;
+  state.wall = [62, 63];
+  const claims = engine.discardCard(state, cardOfKind(state, 2, 0));
+  const opts1 = claims.filter(function (c) { return c.player === 1; });
+  const chosen = ai.chooseClaim(state, 1, opts1);
+  assert(chosen && chosen.type === 'pao', 'AI 有 3 张上时应跑');
+  const winFirst = ai.chooseClaim(state, 1, [
+    { player: 1, type: 'pao', kind: 0, mode: 'hand' },
+    { player: 1, type: 'win', kind: 0 }
+  ]);
+  assert.strictEqual(winFirst.type, 'win');
+});
+
+console.log('\n[5] AI 行为');
 
 test('AI 出牌：优先打掉孤张', function () {
   const state = makeState([
@@ -390,7 +635,7 @@ test('AI 局势评估：成胡手牌分数高于散牌', function () {
   assert(ai.evalCounts(winCounts) > ai.evalCounts(junkCounts));
 });
 
-console.log('\n[5] 全场模拟（三家均由 AI 决策）');
+console.log('\n[6] 全场模拟（三家均由 AI 决策）');
 
 function resolveWithAI(state, claims) {
   const byPlayer = {};
@@ -414,7 +659,50 @@ function resolveWithAI(state, claims) {
 function simulateOne(seed) {
   const state = engine.createGame({ names: ['A', 'B', 'C'], rng: makeRng(seed) });
   let steps = 0;
-  const events = { discards: 0, pongs: 0, chows: 0, wins: 0, draws: 0 };
+  const events = { pongs: 0, chows: 0, wins: 0, draws: 0, triplets: 0, ti: 0, paoClaim: 0 };
+
+  /**
+   * 轮到 p 出牌（hand = 14 - 3 × 面子数）：
+   * 循环「能自摸就自摸 → 能提/跑就提/跑（补牌）→ 否则出牌」，与页面控制器 aiTurn() 一致。
+   */
+  function playTurn(p) {
+    let inner = 0;
+    while (state.phase === 'discard' && state.turn === p) {
+      inner++;
+      assert(inner < 12, '自摸/提/跑循环异常（seed=' + seed + '）');
+      if (engine.canSelfWin(state, p)) {
+        engine.selfWin(state, p);
+        events.wins++;
+        return;
+      }
+      const d = ai.chooseSelfDeclare(state, p);
+      if (!d) break;
+      const card = engine.declareSelf(state, p, d.kind, d.type);
+      if (state.phase === 'over') {
+        // 补牌时牌墩已空 → 流局
+        assert.strictEqual(card, null, '牌墩为空时补牌应返回 null');
+        return;
+      }
+      assert(card !== null, '提/跑后应补到牌');
+      events.triplets++;
+      if (d.type === 'ti') events.ti++;
+      assertInvariants(state);
+    }
+    if (state.phase === 'over') return;
+
+    const id = ai.chooseDiscard(state, p);
+    const claims = engine.discardCard(state, id);
+    assert(claims !== null, '出牌应成功');
+    const chosen = resolveWithAI(state, claims);
+    if (chosen && chosen.type === 'pong') events.pongs++;
+    if (chosen && chosen.type === 'chow') events.chows++;
+    if (chosen && chosen.type === 'win') events.wins++;
+    if (chosen && chosen.type === 'pao') {
+      events.triplets++;
+      events.paoClaim++;
+    }
+  }
+
   while (state.phase !== 'over') {
     steps++;
     assert(steps < 4000, '对局步数异常，可能死循环（seed=' + seed + '）');
@@ -425,28 +713,9 @@ function simulateOne(seed) {
       if (state.phase === 'over') break;
       assert(card !== null, 'draw 阶段应摸到牌');
       assert.strictEqual(state.players[p].hand.length, before + 1);
-      if (engine.canSelfWin(state, p)) {
-        engine.selfWin(state, p);
-        events.wins++;
-        break;
-      }
-      const id = ai.chooseDiscard(state, p);
-      const claims = engine.discardCard(state, id);
-      assert(claims !== null, '出牌应成功');
-      events.discards++;
-      const chosen = resolveWithAI(state, claims);
-      if (chosen && chosen.type === 'pong') events.pongs++;
-      if (chosen && chosen.type === 'chow') events.chows++;
-      if (chosen && chosen.type === 'win') events.wins++;
+      playTurn(p);
     } else {
-      const id = ai.chooseDiscard(state, state.turn);
-      const claims = engine.discardCard(state, id);
-      assert(claims !== null);
-      events.discards++;
-      const chosen = resolveWithAI(state, claims);
-      if (chosen && chosen.type === 'pong') events.pongs++;
-      if (chosen && chosen.type === 'chow') events.chows++;
-      if (chosen && chosen.type === 'win') events.wins++;
+      playTurn(state.turn);
     }
     // 每个小步之后校验不变量
     assertInvariants(state);
@@ -456,12 +725,15 @@ function simulateOne(seed) {
   return { state: state, events: events };
 }
 
-test('150 局随机种子对局全部正常终局，且牌数/积分不变量始终成立', function () {
+test('150 局随机种子对局全部正常终局，且牌数/积分不变量始终成立（含提/跑）', function () {
   let winBySelf = 0;
   let winByDiscard = 0;
   let draws = 0;
   let pongs = 0;
   let chows = 0;
+  let triplets = 0;
+  let tiCount = 0;
+  let paoClaim = 0;
   for (let seed = 1; seed <= 150; seed++) {
     const r = simulateOne(seed);
     const res = r.state.result;
@@ -469,29 +741,43 @@ test('150 局随机种子对局全部正常终局，且牌数/积分不变量始
     assert.strictEqual(res.deltas.reduce(function (a, b) { return a + b; }, 0), 0, '积分总和应为 0');
     if (res.type === 'draw') {
       draws++;
-    } else if (res.selfDraw) {
-      winBySelf++;
-      const winner = r.state.players[res.winner];
-      assert(engine.canWinWith(engine.handCounts(winner), winner.melds.length), '自摸者手牌必须成胡');
-      assert.deepStrictEqual(res.deltas.slice().sort(), [-3, -3, 6]);
     } else {
-      winByDiscard++;
-      // 点炮胡：赢家手牌 + 点炮牌 应成胡
       const winner = r.state.players[res.winner];
-      const last = r.state.lastDiscard;
-      assert(last && last.player === res.from, '点炮者应为出牌者');
-      const counts = engine.handCounts(winner);
-      counts[engine.cardKind(last.card)] += 1;
-      assert(engine.canWinWith(counts, winner.melds.length), '点炮胡：赢家手牌+点炮牌必须成胡');
-      assert.deepStrictEqual(res.deltas.slice().sort(), [-3, 0, 3]);
+      const sets = engine.tripletSetCount(winner);
+      if (res.selfDraw) {
+        winBySelf++;
+        assert(engine.canWinWith(engine.handCounts(winner), winner.melds.length), '自摸者手牌必须成胡');
+        res.deltas.forEach(function (d, i) {
+          assert.strictEqual(d, i === res.winner ? 6 + 2 * sets : -3 - sets,
+            '自摸计分（含提/跑加番）不符：' + JSON.stringify(res.deltas) + '，sets=' + sets);
+        });
+      } else {
+        winByDiscard++;
+        // 点炮胡：赢家手牌 + 点炮牌 应成胡
+        const last = r.state.lastDiscard;
+        assert(last && last.player === res.from, '点炮者应为出牌者');
+        const counts = engine.handCounts(winner);
+        counts[engine.cardKind(last.card)] += 1;
+        assert(engine.canWinWith(counts, winner.melds.length), '点炮胡：赢家手牌+点炮牌必须成胡');
+        res.deltas.forEach(function (d, i) {
+          const expected = i === res.winner ? 3 + 2 * sets : (i === res.from ? -(3 + 2 * sets) : 0);
+          assert.strictEqual(d, expected,
+            '点炮计分（含提/跑加番）不符：' + JSON.stringify(res.deltas) + '，sets=' + sets);
+        });
+      }
     }
     pongs += r.events.pongs;
     chows += r.events.chows;
+    triplets += r.events.triplets;
+    tiCount += r.events.ti;
+    paoClaim += r.events.paoClaim;
   }
   console.log('    统计：自摸 ' + winBySelf + ' 局，点炮 ' + winByDiscard + ' 局，流局 ' + draws
-    + ' 局；碰 ' + pongs + ' 次，吃 ' + chows + ' 次');
+    + ' 局；碰 ' + pongs + ' 次，吃 ' + chows + ' 次；提/跑 ' + triplets + ' 次（其中提 ' + tiCount
+    + '、跑(吃牌/碰升级) ' + paoClaim + '）');
   assert(winBySelf + winByDiscard > 100, '150 局中应有大部分分出胜负（实际胡牌 ' + (winBySelf + winByDiscard) + ' 局）');
   assert(pongs > 0, '模拟中应出现过碰');
+  assert(triplets > 0, '模拟中应出现过提/跑');
 });
 
 if (process.exitCode) {

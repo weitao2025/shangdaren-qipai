@@ -8,7 +8,7 @@ const storage = require('./utils/storage.js');
 App({
   globalData: {
     appName: '上大人的棋牌',
-    version: '1.0.0',
+    version: '1.1.0',
     nickname: '牌友'
   },
 

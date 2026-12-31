@@ -82,6 +82,14 @@
     <view class="action-row">
       <view wx:if="{{canSelfWin}}" class="btn btn-gold btn-sm action-btn" bindtap="onSelfWinTap">自摸胡牌</view>
       <view
+        wx:for="{{declareOptions}}"
+        wx:key="id"
+        class="btn btn-sm btn-ti action-btn"
+        data-kind="{{item.kind}}"
+        data-type="{{item.type}}"
+        bindtap="onDeclareTap"
+      >{{item.label}}</view>
+      <view
         wx:if="{{canDiscard}}"
         class="btn btn-sm action-btn {{selectedId >= 0 ? 'btn-gold' : 'btn-ghost'}}"
         bindtap="onDiscardTap"

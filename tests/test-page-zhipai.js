@@ -92,6 +92,12 @@ function humanAct(page, policy) {
     page.onSelfWinTap();
     return 'selfwin';
   }
+  // 提 / 跑：页面出现暗红色「提 / 跑」按钮时点击（policy.declare === 'never' 时跳过）
+  if (data.declareOptions && data.declareOptions.length > 0 && policy.declare !== 'never') {
+    const opt = data.declareOptions[0];
+    page.onDeclareTap({ currentTarget: { dataset: { kind: opt.kind, type: opt.type } } });
+    return 'declare';
+  }
   const g = page._game;
   if (data.canDiscard && g && g.turn === 0 && g.phase === 'discard' && !page._pending) {
     // 与人类玩家一样：先点选（选中态），再打出
@@ -112,6 +118,7 @@ function humanAct(page, policy) {
 function playOneRound(page, policy, seed) {
   let guard = 0;
   let discards = 0;
+  let declares = 0;
   while (!page.data.resultVisible) {
     guard++;
     assert(guard < 3000, '对局推进异常（seed=' + seed + '，hint=' + page.data.hint + '，phase='
@@ -123,6 +130,7 @@ function playOneRound(page, policy, seed) {
     // 2) 若页面已经等真人操作，就操作一次
     const acted = humanAct(page, policy);
     if (acted === 'discard') discards++;
+    if (acted === 'declare') declares++;
 
     // 3) 若既没有定时器也没有可操作项且未结算 → 状态机卡死
     if (!acted && timers.size === 0 && !page.data.resultVisible) {
@@ -141,6 +149,7 @@ function playOneRound(page, policy, seed) {
   assert.strictEqual(page.data.me.melds.length, me.melds.length, '页面面子数应等于引擎面子数');
   assert.strictEqual(page.data.me.score, me.score, '页面积分应等于引擎积分');
   assert.strictEqual(page.data.wallCount, g.wall.length, '页面牌墩数应等于引擎牌墩数');
+  assert.strictEqual(page.data.declareOptions.length, 0, '结算时不应残留提/跑按钮');
   page.data.opponents.forEach(function (op, i) {
     const p = g.players[i + 1];
     assert.strictEqual(op.name, p.name);
@@ -150,7 +159,7 @@ function playOneRound(page, policy, seed) {
   });
   assert(page.data.result && page.data.result.title, '结算弹窗应有标题');
   assert.strictEqual(page.data.result.lines.length, 3, '结算应列出三家');
-  return { result: g.result, discards: discards };
+  return { result: g.result, discards: discards, declares: declares };
 }
 
 /* ---------- 开始测试 ---------- */
@@ -236,12 +245,14 @@ test('20 局完整对局：全部正常结算、页面与引擎状态一致、�
   let discardWins = 0;
   let draws = 0;
   let totalDiscards = 0;
+  let totalDeclares = 0;
   const statsBefore = JSON.parse(JSON.stringify(store.sdq_zhipai_stats || { games: 0, wins: 0, score: 0 }));
 
   for (let round = 1; round <= 20; round++) {
     if (round > 1) page.onRestart();
     const info = playOneRound(page, policy, round);
     totalDiscards += info.discards;
+    totalDeclares += info.declares;
     if (info.result.type === 'draw') draws++;
     else if (info.result.selfDraw) selfDrawWins++;
     else discardWins++;
@@ -253,7 +264,8 @@ test('20 局完整对局：全部正常结算、页面与引擎状态一致、�
   assert(statsAfter, '应写入本地战绩');
   assert.strictEqual(statsAfter.games, statsBefore.games + 20, '20 局都应计入战绩');
   console.log('    统计：自摸 ' + selfDrawWins + ' 局，点炮 ' + discardWins + ' 局，流局 ' + draws
-    + ' 局；人类出牌 ' + totalDiscards + ' 次；本地战绩 ' + JSON.stringify(statsAfter));
+    + ' 局；人类出牌 ' + totalDiscards + ' 次，人类提/跑 ' + totalDeclares
+    + ' 次；本地战绩 ' + JSON.stringify(statsAfter));
 });
 
 console.log('\n[3] 整局模拟（10 局「一律过牌」策略）');
@@ -272,7 +284,126 @@ test('10 局全部过牌：不碰不吃也能正常打完并结算', function ()
     + '，最终积分 ' + page._game.players[0].score);
 });
 
-console.log('\n[4] 生命周期');
+console.log('\n[4] 提 / 跑 页面交互');
+
+test('提：手上有 4 张同字时出现「提」按钮，点击后亮出 4 张面子并补 1 张牌', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 摆牌：玩家 0 手牌 14 张 = 4 张「上」(id 0..3) + 孔×3 + 化×3 + 七×3 + 礼×1
+  g.players[0].hand = [0, 1, 2, 3, 12, 13, 14, 24, 25, 26, 36, 37, 38, 48];
+  g.phase = 'discard';
+  g.turn = 0;
+  g.result = null;
+  page.setData({ selectedId: -1, resultVisible: false, result: null });
+  page.sync();
+
+  const opts = page.data.declareOptions;
+  assert.strictEqual(opts.length, 1, '应出现 1 个提按钮');
+  assert.strictEqual(opts[0].type, 'ti');
+  assert.strictEqual(opts[0].kind, 0);
+  assert.strictEqual(opts[0].label, '提 上');
+  assert.strictEqual(page.data.canDiscard, true);
+  const wallBefore = g.wall.length;
+
+  page.onDeclareTap({ currentTarget: { dataset: { kind: 0, type: 'ti' } } });
+
+  const me = g.players[0];
+  assert.strictEqual(me.melds.length, 1);
+  assert.strictEqual(me.melds[0].type, 'ti');
+  assert.deepStrictEqual(me.melds[0].kinds, [0, 0, 0, 0]);
+  assert.strictEqual(me.hand.length, 11, '14 - 4 + 1 张补牌 = 11');
+  assert.strictEqual(me.hand.length + 3 * me.melds.length, 14, '提后等效 14 张，仍由自己出牌');
+  assert.strictEqual(g.wall.length, wallBefore - 1, '牌墩应少 1 张');
+  assert.strictEqual(g.turn, 0);
+  assert.strictEqual(g.phase, 'discard');
+  assert.strictEqual(page.data.me.melds[0].typeText, '提');
+  assert.strictEqual(page.data.me.melds[0].chars, '上上上上');
+  assert.strictEqual(page.data.canDiscard, true);
+  assert(page.data.log[0].indexOf('你提「上」') === 0, '日志应记录提牌：' + page.data.log[0]);
+  // 提完可以正常出牌
+  const cardId = me.hand[0];
+  page.doDiscard(cardId);
+  assert.strictEqual(g.players[0].hand.length, 10);
+  assert.strictEqual(g.players[0].hand.length + 3 * g.players[0].melds.length, 13, '出牌后回到 13 张等效');
+  flushTimers();
+});
+
+test('跑（已有碰）：电脑打出第 4 张 → 操作条出现「跑」，点击后碰升级为 4 张并补牌', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  // 玩家 0：已碰「上」，手牌 10 张；玩家 1：手里有第 4 张「上」且轮到其出牌；玩家 2：无关手牌
+  g.players[0].melds = [{ type: 'pong', kinds: [0, 0, 0], from: 2 }];
+  g.players[0].hand = [12, 13, 14, 24, 25, 26, 36, 37, 38, 48];
+  g.players[1].hand = [3, 16, 17, 18, 28, 29, 30, 40, 41, 42, 52, 53, 54];
+  g.players[2].hand = [16, 17, 20, 21, 28, 29, 40, 41, 44, 45, 52, 53, 56];
+  g.turn = 1;
+  g.phase = 'discard';
+  g.lastDiscard = null;
+  page.setData({ selectedId: -1, resultVisible: false, result: null });
+
+  const claims = engine.discardCard(g, 3);
+  assert(claims.length >= 1);
+  assert.strictEqual(claims[0].type, 'pao');
+  assert.strictEqual(claims[0].player, 0);
+  assert.strictEqual(claims[0].mode, 'upgrade');
+
+  page.afterDiscard(claims);
+  assert.strictEqual(page.data.showClaimBar, true, '操作条应弹出');
+  const opt = page.data.claimOptions.find(function (o) { return o.type === 'pao'; });
+  assert(opt, '操作条应含「跑」选项：' + JSON.stringify(page.data.claimOptions));
+  assert.strictEqual(opt.label, '跑 上');
+
+  page.onClaimTap({ currentTarget: { dataset: { idx: opt.idx } } });
+  const me = g.players[0];
+  assert.strictEqual(me.melds.length, 1, '仍是 1 个面子，只是升级为 4 张');
+  assert.strictEqual(me.melds[0].type, 'pao');
+  assert.strictEqual(me.melds[0].kinds.length, 4);
+  assert.strictEqual(me.hand.length, 11, '10 张 + 1 张补牌');
+  assert.strictEqual(me.hand.length + 3 * me.melds.length, 14);
+  assert.strictEqual(g.turn, 0);
+  assert.strictEqual(g.phase, 'discard');
+  assert.strictEqual(page.data.me.melds[0].typeText, '跑');
+  assert.strictEqual(page.data.me.melds[0].chars, '上上上上');
+  assert.strictEqual(page.data.showClaimBar, false, '结算后操作条收起');
+  assert.strictEqual(page.data.claimOptions.length, 0);
+
+  // 延迟推进后仍轮到人类出牌
+  flushTimers();
+  assert.strictEqual(page.data.canDiscard, true, '跑+补牌后应由人类出牌');
+});
+
+test('跑（碰后自己摸到第 4 张）：摸牌后出现「跑」按钮，点击后升级并补牌', function () {
+  timers.clear();
+  const page = makePage();
+  page.onLoad();
+  const g = page._game;
+  g.players[0].melds = [{ type: 'pong', kinds: [0, 0, 0], from: 2 }];
+  g.players[0].hand = [3, 12, 13, 14, 24, 25, 26, 36, 37, 38, 48]; // 11 张，含第 4 张「上」(id 3)
+  g.turn = 0;
+  g.phase = 'discard';
+  g.lastDiscard = null;
+  page.sync();
+  const opts = page.data.declareOptions;
+  assert.strictEqual(opts.length, 1);
+  assert.strictEqual(opts[0].type, 'pao');
+  assert.strictEqual(opts[0].label, '跑 上');
+  const wallBefore = g.wall.length;
+  page.onDeclareTap({ currentTarget: { dataset: { kind: 0, type: 'pao' } } });
+  const me = g.players[0];
+  assert.strictEqual(me.melds[0].type, 'pao');
+  assert.strictEqual(me.melds[0].kinds.length, 4);
+  assert.strictEqual(me.hand.length, 11, '11 - 1 张 + 1 张补牌 = 11');
+  assert.strictEqual(me.hand.length + 3 * me.melds.length, 14);
+  assert.strictEqual(g.wall.length, wallBefore - 1);
+  assert.strictEqual(g.turn, 0);
+  assert(page.data.log[0].indexOf('你跑「上」') === 0, '日志应记录跑牌：' + page.data.log[0]);
+});
+
+console.log('\n[5] 生命周期');
 
 test('onUnload 后不再触发任何延迟回调', function () {
   timers.clear();

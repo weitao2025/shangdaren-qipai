@@ -104,7 +104,7 @@ function chooseDiscard(state, playerIdx) {
 }
 
 /**
- * 从可选项中决定响应（碰/吃/胡）
+ * 从可选项中决定响应（碰/吃/胡/跑）
  * @param {Object} state
  * @param {number} playerIdx
  * @param {Array} options 该玩家可选的 claim 列表（同玩家的选项，按优先级排序）
@@ -115,6 +115,10 @@ function chooseClaim(state, playerIdx, options) {
   // 能胡必胡
   for (let i = 0; i < options.length; i++) {
     if (options[i].type === 'win') return options[i];
+  }
+  // 能跑必跑：4 张同字成面子（占 1 个面子名额）还白赚一张补牌，严格划算
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].type === 'pao') return options[i];
   }
   const player = state.players[playerIdx];
   const before = engine.countsFromCards(player.hand);
@@ -144,9 +148,25 @@ function chooseClaim(state, playerIdx, options) {
   return best;
 }
 
+/**
+ * 自己回合是否声明「提 / 跑」：提和跑都占 1 个面子名额、消耗 4 张牌并补 1 张牌，
+ * 对电脑而言永远是划算的，直接取第一个选项；没有则返回 null。
+ * @returns { type:'ti'|'pao', kind, mode? } | null
+ */
+function chooseSelfDeclare(state, playerIdx) {
+  const options = engine.selfDeclareOptions(state, playerIdx);
+  if (!options || options.length === 0) return null;
+  // 先提后跑（次序不影响结果，仅让日志稳定）
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].type === 'ti') return options[i];
+  }
+  return options[0];
+}
+
 module.exports = {
   groupValue: groupValue,
   evalCounts: evalCounts,
   chooseDiscard: chooseDiscard,
-  chooseClaim: chooseClaim
+  chooseClaim: chooseClaim,
+  chooseSelfDeclare: chooseSelfDeclare
 };

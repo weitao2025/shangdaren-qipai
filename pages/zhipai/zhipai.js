@@ -6,9 +6,10 @@
  *
  * 流程控制器：
  *   pump()            —— 推进到下一个需要人类操作或等待电脑行动的状态
- *   aiTurn()          —— 电脑出牌
+ *   aiTurn()          —— 电脑回合：能自摸先自摸 → 能提/跑先提/跑（补牌后再判断）→ 出牌
  *   afterDiscard()    —— 出牌后收集响应：人类弹按钮、电脑自行决策
- *   resolveNow()      —— 结算响应（胡 > 碰 > 吃），无人要牌则转下家摸牌
+ *   resolveWith()     —— 结算响应（胡 > 跑 > 碰 > 吃），无人要牌则转下家摸牌
+ *   onDeclareTap()    —— 人类自己回合声明「提 / 跑」（4 张同字）并补牌
  */
 
 const engine = require('../../utils/zhipai-engine.js');
@@ -19,6 +20,14 @@ const STEP_MS = 620;
 const HUMAN_INDEX = 0;
 const NAMES = ['你', '阿福', '阿贵'];
 
+/** 面子展示文案：碰 / 吃 / 提（暗四张）/ 跑（明四张或碰升级） */
+const MELD_TYPE_TEXT = {
+  pong: '碰',
+  chow: '吃',
+  ti: '提',
+  pao: '跑'
+};
+
 /** 把引擎里的面子结构转成页面展示用的文本 */
 function meldViews(melds) {
   return melds.map(function (m, i) {
@@ -26,7 +35,7 @@ function meldViews(melds) {
     return {
       id: i + '_' + m.type + '_' + m.kinds.join('_'),
       chars: chars,
-      typeText: m.type === 'pong' ? '碰' : '吃'
+      typeText: MELD_TYPE_TEXT[m.type] || '碰'
     };
   });
 }
@@ -49,6 +58,7 @@ Page({
     selectedId: -1,
     canDiscard: false,
     canSelfWin: false,
+    declareOptions: [],
     showClaimBar: false,
     claimOptions: [],
     lastDiscard: { show: false, ch: '', fromName: '' },
@@ -106,6 +116,7 @@ Page({
       selectedId: -1,
       log: [],
       claimOptions: [],
+      declareOptions: [],
       showClaimBar: false,
       resultVisible: false,
       result: null
@@ -175,16 +186,43 @@ Page({
     }
   },
 
-  /** 电脑出牌 */
+  /** 电脑回合：自摸 → 提/跑（可连续，补牌后重新判断） → 出牌 */
   aiTurn() {
     const g = this._game;
     if (!g || g.phase !== 'discard' || g.turn === g.humanIndex) return;
     const p = g.turn;
+    const name = g.players[p].name;
+
+    // 1) 能自摸直接胡
+    if (engine.canSelfWin(g, p)) {
+      engine.selfWin(g, p);
+      this.pushLog(name + ' 自摸胡牌！');
+      this.sync();
+      this.finish();
+      return;
+    }
+
+    // 2) 能提 / 跑就先提 / 跑（引擎内部补牌，补牌时牌墩空则流局）
+    const declare = ai.chooseSelfDeclare(g, p);
+    if (declare) {
+      engine.declareSelf(g, p, declare.kind, declare.type);
+      this.pushLog(name + (declare.type === 'ti' ? ' 提「' : ' 跑「') + engine.charOf(declare.kind) + '」，补一张牌。');
+      this.sync();
+      if (g.phase === 'over') {
+        this.pushLog('牌墩摸完，本局流局。');
+        this.finish();
+        return;
+      }
+      this.later(() => this.aiTurn(), STEP_MS);
+      return;
+    }
+
+    // 3) 出牌
     const cardId = ai.chooseDiscard(g, p);
     if (cardId === undefined || cardId < 0) return;
     const kind = engine.cardKind(cardId);
     const claims = engine.discardCard(g, cardId);
-    this.pushLog(g.players[p].name + ' 打出「' + engine.charOf(kind) + '」。');
+    this.pushLog(name + ' 打出「' + engine.charOf(kind) + '」。');
     this.afterDiscard(claims);
   },
 
@@ -255,6 +293,7 @@ Page({
       const c = claims[i];
       let label = '';
       if (c.type === 'win') label = '胡';
+      else if (c.type === 'pao') label = '跑 ' + engine.charOf(c.kind);
       else if (c.type === 'pong') label = '碰 ' + engine.charOf(c.kind);
       else label = '吃 ' + c.cards.map(engine.charOf).join('');
       return { id: i, idx: i, label: label, type: c.type };
@@ -310,6 +349,8 @@ Page({
     const who = claim.player === g.humanIndex ? '你' : g.players[claim.player].name;
     if (claim.type === 'win') {
       this.pushLog(who + ' 胡牌！');
+    } else if (claim.type === 'pao') {
+      this.pushLog(who + ' 跑「' + engine.charOf(claim.kind) + '」并补一张牌。');
     } else if (claim.type === 'pong') {
       this.pushLog(who + ' 碰「' + engine.charOf(claim.kind) + '」。');
     } else if (claim.type === 'chow') {
@@ -345,10 +386,35 @@ Page({
     const g = this._game;
     if (!g || g.phase !== 'discard' || g.turn !== g.humanIndex) return;
     if (!engine.canSelfWin(g, g.humanIndex)) return;
+    this.clearTimers();
     engine.selfWin(g, g.humanIndex);
     this.pushLog('你自摸胡牌！');
     this.sync();
     this.finish();
+  },
+
+  /** 人类点击「提 / 跑」：4 张同字成面子并自动补一张牌（补牌后仍可继续提/跑/自摸/出牌） */
+  onDeclareTap(e) {
+    const g = this._game;
+    if (!g || g.phase !== 'discard' || g.turn !== g.humanIndex) return;
+    if (this._pending || this._discardLocked || g.result) return;
+    const kind = Number(e.currentTarget.dataset.kind);
+    const type = e.currentTarget.dataset.type;
+    if (type !== 'ti' && type !== 'pao') return;
+    const card = engine.declareSelf(g, g.humanIndex, kind, type);
+    if (card === null) {
+      if (g.phase === 'over') {
+        // 补牌时牌墩已空 → 流局
+        this.pushLog('牌墩摸完，本局流局。');
+        this.sync();
+        this.finish();
+      }
+      return;
+    }
+    this.pushLog((type === 'ti' ? '你提「' : '你跑「') + engine.charOf(kind)
+      + '」，补到「' + engine.charOf(engine.cardKind(card)) + '」。');
+    this.sync();
+    if (engine.canSelfWin(g, g.humanIndex)) this.pushLog('可以自摸胡牌，也可以继续打。');
   },
 
   /* ------------------------------ 结算 ------------------------------ */
@@ -392,9 +458,11 @@ Page({
       title = (r.winner === g.humanIndex ? '你' : names[r.winner]) + '胡牌';
       isWin = r.winner === g.humanIndex;
     }
-    const sub = r.type === 'win' && !r.selfDraw
-      ? names[r.from] + ' 点炮'
-      : (r.type === 'draw' ? '牌墩摸完，无人胡牌' : '其余两家各输 3 分');
+    const sets = r.type === 'win' ? engine.tripletSetCount(g.players[r.winner]) : 0;
+    let sub = '';
+    if (r.type === 'draw') sub = '牌墩摸完，无人胡牌';
+    else if (!r.selfDraw) sub = names[r.from] + ' 点炮' + (sets > 0 ? '（含 ' + sets + ' 个提/跑加番）' : '');
+    else sub = sets > 0 ? '含 ' + sets + ' 个提/跑加番' : '其余两家各输 3 分';
 
     this.sync();
     this.setData({
@@ -462,6 +530,17 @@ Page({
         fromName: g.players[last.player].name
       };
     }
+    // 自己回合可声明「提 / 跑」的选项：手牌 4 张同字（提）、碰后摸到第 4 张（跑）
+    const declareOptions = canDiscard
+      ? engine.selfDeclareOptions(g, hi).map(function (o) {
+          return {
+            id: o.type + '_' + o.kind,
+            kind: o.kind,
+            type: o.type,
+            label: (o.type === 'ti' ? '提 ' : '跑 ') + engine.charOf(o.kind)
+          };
+        })
+      : [];
     this.setData({
       me: { name: me.name, score: me.score, melds: meldViews(me.melds), hand: hand },
       opponents: opponents,
@@ -470,6 +549,7 @@ Page({
       tingText: ting.length > 0 ? '听：' + ting.map(engine.charOf).join(' ') : '',
       canDiscard: canDiscard,
       canSelfWin: canDiscard && engine.canSelfWin(g, hi),
+      declareOptions: declareOptions,
       selectedId: canDiscard ? selectedId : -1,
       lastDiscard: lastView
     });
