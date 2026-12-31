@@ -1,0 +1,131 @@
+<view class="table">
+  <!-- 顶栏 -->
+  <view class="topbar">
+    <view class="topbar-info">第 {{roundNo}} 局 · 牌墩 {{wallCount}} 张</view>
+    <view class="topbar-link" bindtap="goRules">规则说明</view>
+  </view>
+
+  <!-- 两位电脑玩家 -->
+  <view class="opponents">
+    <view
+      wx:for="{{opponents}}"
+      wx:key="name"
+      class="opponent panel {{item.isTurn ? 'opponent--turn' : ''}}"
+    >
+      <view class="opponent-head">
+        <view class="opponent-avatar font-kai">{{item.avatar}}</view>
+        <view class="opponent-meta">
+          <view class="opponent-name">
+            {{item.name}}
+            <text wx:if="{{item.isTurn}}" class="turn-dot">出牌中</text>
+          </view>
+          <view class="opponent-sub">手牌 {{item.handCount}} 张 · 积分 {{item.score}}</view>
+        </view>
+      </view>
+      <view class="meld-row" wx:if="{{item.melds.length > 0}}">
+        <text
+          wx:for="{{item.melds}}"
+          wx:for-item="meld"
+          wx:key="id"
+          class="meld-chip"
+        >{{meld.typeText}} {{meld.chars}}</text>
+      </view>
+      <view class="meld-none" wx:else>未吃碰</view>
+    </view>
+  </view>
+
+  <!-- 牌桌中央：最近出牌 + 状态提示 + 动态 -->
+  <view class="center">
+    <view class="center-left">
+      <view class="center-label">{{lastDiscard.show ? lastDiscard.fromName + ' 打出' : '牌桌'}}</view>
+      <view wx:if="{{lastDiscard.show}}" class="discard-card {{lastDiscard.red ? 'card--red' : ''}}">
+        <text class="discard-ch font-kai">{{lastDiscard.ch}}</text>
+      </view>
+      <view wx:else class="discard-placeholder">等待出牌…</view>
+    </view>
+    <view class="center-right">
+      <view class="hint">{{hint}}</view>
+      <view class="ting" wx:if="{{tingText}}">{{tingText}}</view>
+      <view class="log">
+        <view class="log-line" wx:for="{{log}}" wx:key="*this">{{item}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 我的手牌区 -->
+  <view class="me panel">
+    <view class="me-head">
+      <view class="me-who font-kai">你<text class="me-score">积分 {{me.score}}</text></view>
+      <view class="me-melds">
+        <text
+          wx:for="{{me.melds}}"
+          wx:key="id"
+          class="meld-chip"
+        >{{item.typeText}} {{item.chars}}</text>
+        <text wx:if="{{me.melds.length === 0}}" class="meld-none">未吃碰</text>
+      </view>
+    </view>
+
+    <view class="hand">
+      <view
+        wx:for="{{me.hand}}"
+        wx:key="id"
+        class="card {{item.red ? 'card--red' : ''}} {{item.selected ? 'card--selected' : ''}}"
+        data-id="{{item.id}}"
+        bindtap="onCardTap"
+        hover-class="card--hover"
+      >
+        <text class="card-ch font-kai">{{item.ch}}</text>
+      </view>
+    </view>
+
+    <view class="action-row">
+      <view wx:if="{{canSelfWin}}" class="btn btn-gold btn-sm action-btn" bindtap="onSelfWinTap">自摸胡牌</view>
+      <view
+        wx:if="{{canDiscard}}"
+        class="btn btn-sm action-btn {{selectedId >= 0 ? 'btn-gold' : 'btn-ghost'}}"
+        bindtap="onDiscardTap"
+      >{{selectedId >= 0 ? '打出选中的牌' : '点选一张手牌'}}</view>
+      <view wx:if="{{!canDiscard && !canSelfWin}}" class="waiting">等待其他玩家行动…</view>
+    </view>
+  </view>
+
+  <!-- 吃 / 碰 / 胡 操作条 -->
+  <view class="claim-bar safe-bottom" wx:if="{{showClaimBar}}">
+    <view class="claim-title">别家打出的牌，你可以要：</view>
+    <view class="claim-btns">
+      <view
+        wx:for="{{claimOptions}}"
+        wx:key="id"
+        class="claim-btn claim-btn--act"
+        data-idx="{{item.idx}}"
+        bindtap="onClaimTap"
+      >{{item.label}}</view>
+      <view class="claim-btn claim-btn--pass" bindtap="onClaimPass">过</view>
+    </view>
+  </view>
+
+  <!-- 结算弹窗 -->
+  <view class="modal-mask" wx:if="{{resultVisible}}">
+    <view class="modal-card">
+      <view class="modal-title font-kai">{{result.title}}</view>
+      <view class="result-sub">{{result.sub}}</view>
+      <view class="result-lines">
+        <view
+          wx:for="{{result.lines}}"
+          wx:key="name"
+          class="result-line {{item.isWinner ? 'result-line--win' : ''}}"
+        >
+          <text class="result-name">{{item.name}}</text>
+          <text class="result-delta">{{item.deltaText}}</text>
+          <text class="result-total">累计 {{item.total}}</text>
+        </view>
+      </view>
+      <view class="result-note">纯娱乐积分，无任何充值与兑换</view>
+      <view class="modal-actions">
+        <view class="btn btn-ghost" bindtap="onBackHall">回大厅</view>
+        <view class="btn btn-gold" bindtap="onRestart">再来一局</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,100 @@
+.gomoku-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: 20rpx 30rpx 30rpx;
+  background: radial-gradient(circle at 50% 25%, #1e5a39 0%, #10321f 55%, #081a11 100%);
+}
+
+/* 状态条 */
+.status {
+  width: 100%;
+  padding: 18rpx 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.status-main {
+  display: flex;
+  align-items: center;
+}
+
+.status-dot {
+  width: 16rpx;
+  height: 16rpx;
+  margin-right: 14rpx;
+  border-radius: 50%;
+  background: #7bd79c;
+  box-shadow: 0 0 12rpx rgba(123, 215, 156, 0.7);
+}
+
+.status-dot--thinking {
+  background: var(--gold);
+  box-shadow: 0 0 12rpx rgba(230, 192, 106, 0.8);
+}
+
+.status-text {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.status-stats {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* 棋盘 */
+.board-wrap {
+  margin-top: 24rpx;
+  padding: 16rpx;
+  border-radius: 22rpx;
+  background: linear-gradient(180deg, #6b4a22, #3f2a11);
+  box-shadow: 0 16rpx 40rpx rgba(0, 0, 0, 0.55), inset 0 2rpx 0 rgba(255, 255, 255, 0.12);
+}
+
+.board {
+  display: block;
+  width: 640rpx;
+  height: 640rpx;
+  border-radius: 8rpx;
+  overflow: hidden;
+}
+
+/* 按钮 */
+.controls {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 30rpx;
+}
+
+.control-btn {
+  min-width: 180rpx;
+  margin: 0 12rpx;
+}
+
+.tip {
+  margin-top: 22rpx;
+  font-size: 22rpx;
+  color: var(--text-muted);
+  text-align: center;
+  letter-spacing: 1rpx;
+}
+
+/* 弹窗 */
+.result-sub {
+  margin-top: 16rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--text-muted);
+}
+
+.modal-title--win {
+  color: #ffd980;
+  text-shadow: 0 0 24rpx rgba(255, 217, 128, 0.45);
+}

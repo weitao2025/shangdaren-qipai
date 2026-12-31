@@ -1,0 +1,42 @@
+<view class="gomoku-page">
+  <!-- 状态条 -->
+  <view class="status panel">
+    <view class="status-main">
+      <view class="status-dot {{thinking ? 'status-dot--thinking' : ''}}"></view>
+      <view class="status-text">{{statusText}}</view>
+    </view>
+    <view class="status-stats">胜 {{stats.wins}} · 负 {{stats.loses}} · 共 {{stats.games}} 局</view>
+  </view>
+
+  <!-- 棋盘 -->
+  <view class="board-wrap">
+    <canvas
+      type="2d"
+      id="board"
+      class="board"
+      disable-scroll="true"
+      bindtouchstart="onBoardTouch"
+    ></canvas>
+  </view>
+
+  <!-- 操作按钮 -->
+  <view class="controls">
+    <view class="btn btn-ghost btn-sm control-btn" bindtap="onUndoTap">悔棋</view>
+    <view class="btn btn-gold btn-sm control-btn" bindtap="onRestartTap">重新开始</view>
+    <view class="btn btn-ghost btn-sm control-btn" bindtap="goRules">规则</view>
+  </view>
+
+  <view class="tip">你执黑先行 · 横、竖、斜任意方向先连成五子者胜</view>
+
+  <!-- 结算弹窗 -->
+  <view class="modal-mask" wx:if="{{resultVisible}}">
+    <view class="modal-card">
+      <view class="modal-title font-kai {{resultWin ? 'modal-title--win' : ''}}">{{resultTitle}}</view>
+      <view class="result-sub">{{resultSub}}</view>
+      <view class="modal-actions">
+        <view class="btn btn-ghost" bindtap="onBackHall">回大厅</view>
+        <view class="btn btn-gold" bindtap="onRestartTap">再来一局</view>
+      </view>
+    </view>
+  </view>
+</view>

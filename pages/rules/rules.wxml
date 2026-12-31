@@ -1,0 +1,29 @@
+<view class="rules-page">
+  <!-- 顶部切换 -->
+  <view class="tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab {{active === item.key ? 'tab--active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="onTabTap"
+    >{{item.label}}</view>
+  </view>
+
+  <view class="doc">
+    <view class="doc-title font-kai">{{doc.title}}</view>
+    <view class="doc-intro">{{doc.intro}}</view>
+
+    <view class="section panel" wx:for="{{doc.sections}}" wx:key="title">
+      <view class="section-title">{{item.title}}</view>
+      <view class="section-item" wx:for="{{item.items}}" wx:for-item="line" wx:key="*this">
+        <text class="section-dot">·</text>
+        <text class="section-text">{{line}}</text>
+      </view>
+    </view>
+
+    <view class="doc-note">{{doc.note}}</view>
+  </view>
+
+  <view class="rules-footer">上大人的棋牌 · 纯娱乐单机作品</view>
+</view>

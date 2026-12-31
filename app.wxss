@@ -1,0 +1,137 @@
+/* 上大人的棋牌 · 全局样式 */
+
+page {
+  /* 配色：牌桌墨绿 + 描金 + 象牙白牌面 */
+  --bg-deep: #0b1f14;
+  --felt: #143b26;
+  --felt-2: #1c5334;
+  --gold: #e6c06a;
+  --gold-2: #c99a3f;
+  --ivory: #f7f1e1;
+  --ivory-2: #e9dfc6;
+  --ink: #2a2620;
+  --ink-red: #b3261e;
+  --text: #f7f1e1;
+  --text-muted: rgba(247, 241, 225, 0.62);
+  --line: rgba(230, 192, 106, 0.28);
+  --radius: 20rpx;
+
+  background-color: var(--bg-deep);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+view,
+text,
+button,
+scroll-view,
+canvas {
+  box-sizing: border-box;
+}
+
+/* 标题用楷体，更有传统字牌的味道 */
+.font-kai {
+  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'Songti SC', serif;
+}
+
+.safe-bottom {
+  padding-bottom: constant(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 通用按钮 */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  padding: 0 40rpx;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  transition: opacity 0.15s ease;
+}
+
+.btn::after {
+  border: none;
+}
+
+.btn:active {
+  opacity: 0.82;
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #f0d089 0%, #c99a3f 100%);
+  color: #2a1c05;
+  box-shadow: 0 6rpx 0 #8a6420, 0 10rpx 24rpx rgba(0, 0, 0, 0.35);
+}
+
+.btn-ghost {
+  background: rgba(247, 241, 225, 0.08);
+  color: var(--gold);
+  border: 2rpx solid var(--line);
+}
+
+.btn-sm {
+  height: 64rpx;
+  padding: 0 28rpx;
+  font-size: 26rpx;
+  border-radius: 32rpx;
+}
+
+/* 通用卡片容器 */
+.panel {
+  background: rgba(28, 83, 52, 0.55);
+  border: 2rpx solid var(--line);
+  border-radius: var(--radius);
+}
+
+.text-muted {
+  color: var(--text-muted);
+}
+
+/* 遮罩弹窗 */
+.modal-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 12, 8, 0.72);
+}
+
+.modal-card {
+  width: 600rpx;
+  padding: 44rpx 40rpx 40rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(180deg, #1d4a30 0%, #12301f 100%);
+  border: 2rpx solid var(--gold-2);
+  box-shadow: 0 24rpx 60rpx rgba(0, 0, 0, 0.5);
+}
+
+.modal-title {
+  text-align: center;
+  font-size: 44rpx;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 4rpx;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 36rpx;
+}
+
+.modal-actions .btn {
+  flex: 1;
+  margin: 0 10rpx;
+}

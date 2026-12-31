@@ -1,0 +1,83 @@
+<view class="hall">
+  <!-- 顶部氛围光 -->
+  <view class="hall-glow"></view>
+
+  <!-- 标题区 -->
+  <view class="hero">
+    <view class="hero-mark font-kai">牌</view>
+    <view class="hero-title font-kai">上大人的棋牌</view>
+    <view class="hero-sub">字牌 · 五子棋 · 离线人机对战</view>
+    <view class="hero-tags">
+      <text class="tag">纯娱乐</text>
+      <text class="tag">无充值</text>
+      <text class="tag">无联网</text>
+    </view>
+  </view>
+
+  <!-- 玩家卡片 -->
+  <view class="player panel">
+    <view class="player-left">
+      <view class="player-avatar font-kai">{{avatar}}</view>
+      <view class="player-meta">
+        <view class="player-name">{{nickname}}</view>
+        <view class="player-tip">本地游客 · 战绩仅存本机</view>
+      </view>
+    </view>
+    <view class="player-edit" bindtap="onEditNickname">改昵称</view>
+  </view>
+
+  <!-- 战绩概览 -->
+  <view class="stats">
+    <view class="stat panel">
+      <view class="stat-label">字牌积分</view>
+      <view class="stat-value {{zhipai.score < 0 ? 'stat-value--down' : ''}}">{{zhipai.score}}</view>
+      <view class="stat-desc">共 {{zhipai.games}} 局 · 胜 {{zhipai.wins}}</view>
+    </view>
+    <view class="stat panel">
+      <view class="stat-label">五子棋胜率</view>
+      <view class="stat-value">{{gomoku.winRate}}</view>
+      <view class="stat-desc">胜 {{gomoku.wins}} / 负 {{gomoku.loses}}</view>
+    </view>
+  </view>
+
+  <!-- 玩法入口 -->
+  <view class="games">
+    <view class="game-card game-card--zhipai" bindtap="goZhipai" hover-class="game-card--hover">
+      <view class="game-icon font-kai">牌</view>
+      <view class="game-info">
+        <view class="game-name font-kai">上大人字牌</view>
+        <view class="game-desc">24 字 96 张 · 三人对局 · 吃碰胡</view>
+        <view class="game-badges">
+          <text class="badge">1 人 + 2 电脑</text>
+          <text class="badge">约 3 分钟一局</text>
+        </view>
+      </view>
+      <view class="game-go">开始</view>
+    </view>
+
+    <view class="game-card game-card--gomoku" bindtap="goGomoku" hover-class="game-card--hover">
+      <view class="game-icon game-icon--dark font-kai">棋</view>
+      <view class="game-info">
+        <view class="game-name font-kai">五子棋</view>
+        <view class="game-desc">15 路棋盘 · 你执黑先行 · 人机对弈</view>
+        <view class="game-badges">
+          <text class="badge">支持悔棋</text>
+          <text class="badge">智能棋型 AI</text>
+        </view>
+      </view>
+      <view class="game-go">开始</view>
+    </view>
+  </view>
+
+  <!-- 底部入口 -->
+  <view class="footer">
+    <view class="footer-link" data-game="zhipai" bindtap="goRules">字牌规则</view>
+    <view class="footer-dot">·</view>
+    <view class="footer-link" data-game="gomoku" bindtap="goRules">五子棋规则</view>
+    <view class="footer-dot">·</view>
+    <view class="footer-link" data-game="notice" bindtap="goRules">娱乐声明</view>
+  </view>
+  <view class="footer-clear" bindtap="onClearStats">清空本地战绩</view>
+
+  <view class="copyright">本小程序为纯娱乐休闲作品，不提供任何充值、提现、兑换或博彩功能。</view>
+</view>

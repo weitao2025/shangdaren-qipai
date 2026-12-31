@@ -1,0 +1,19 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/zhipai/zhipai",
+    "pages/gomoku/gomoku",
+    "pages/rules/rules"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#0f2c1c",
+    "navigationBarTitleText": "上大人的棋牌",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#0b1f14",
+    "backgroundTextStyle": "light",
+    "enablePullDownRefresh": false
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

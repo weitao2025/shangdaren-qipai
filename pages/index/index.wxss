@@ -1,0 +1,291 @@
+.hall {
+  position: relative;
+  min-height: 100vh;
+  padding: 40rpx 32rpx 60rpx;
+  background: radial-gradient(circle at 50% 0%, #1d5233 0%, #0f2c1c 46%, #081711 100%);
+  overflow: hidden;
+}
+
+.hall-glow {
+  position: absolute;
+  top: -180rpx;
+  left: 50%;
+  width: 560rpx;
+  height: 560rpx;
+  margin-left: -280rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(230, 192, 106, 0.22) 0%, rgba(230, 192, 106, 0) 70%);
+  pointer-events: none;
+}
+
+/* 标题区 */
+.hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20rpx 0 36rpx;
+}
+
+.hero-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 112rpx;
+  height: 112rpx;
+  margin-bottom: 18rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(180deg, #f7f1e1 0%, #e2d3b0 100%);
+  color: #b3261e;
+  font-size: 72rpx;
+  font-weight: 700;
+  box-shadow: 0 10rpx 0 #b89b66, 0 18rpx 36rpx rgba(0, 0, 0, 0.4);
+  transform: rotate(-4deg);
+}
+
+.hero-title {
+  font-size: 60rpx;
+  font-weight: 700;
+  letter-spacing: 8rpx;
+  color: var(--gold);
+  text-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.5);
+}
+
+.hero-sub {
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  letter-spacing: 3rpx;
+  color: var(--text-muted);
+}
+
+.hero-tags {
+  display: flex;
+  margin-top: 20rpx;
+}
+
+.tag {
+  margin: 0 8rpx;
+  padding: 6rpx 20rpx;
+  border-radius: 24rpx;
+  border: 2rpx solid var(--line);
+  background: rgba(230, 192, 106, 0.1);
+  font-size: 22rpx;
+  color: var(--gold);
+}
+
+/* 玩家卡片 */
+.player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 26rpx;
+}
+
+.player-left {
+  display: flex;
+  align-items: center;
+}
+
+.player-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84rpx;
+  height: 84rpx;
+  margin-right: 20rpx;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f0d089, #c99a3f);
+  color: #2a1c05;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.player-name {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.player-tip {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--text-muted);
+}
+
+.player-edit {
+  padding: 10rpx 22rpx;
+  border-radius: 28rpx;
+  border: 2rpx solid var(--line);
+  font-size: 24rpx;
+  color: var(--gold);
+}
+
+/* 战绩 */
+.stats {
+  display: flex;
+  margin-top: 20rpx;
+}
+
+.stat {
+  flex: 1;
+  padding: 22rpx 24rpx;
+}
+
+.stat + .stat {
+  margin-left: 20rpx;
+}
+
+.stat-label {
+  font-size: 24rpx;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  margin-top: 6rpx;
+  font-size: 52rpx;
+  font-weight: 700;
+  color: var(--gold);
+  line-height: 1.2;
+}
+
+.stat-value--down {
+  color: #8fd2a6;
+}
+
+.stat-desc {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--text-muted);
+}
+
+/* 玩法卡片 */
+.games {
+  margin-top: 28rpx;
+}
+
+.game-card {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24rpx;
+  padding: 30rpx 26rpx;
+  border-radius: 28rpx;
+  border: 2rpx solid rgba(230, 192, 106, 0.35);
+  box-shadow: 0 16rpx 40rpx rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.game-card--hover {
+  transform: scale(0.985);
+}
+
+.game-card--zhipai {
+  background: linear-gradient(135deg, #23563a 0%, #123522 100%);
+}
+
+.game-card--gomoku {
+  background: linear-gradient(135deg, #3a2d1c 0%, #1e160c 100%);
+  border-color: rgba(230, 192, 106, 0.28);
+}
+
+.game-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 108rpx;
+  height: 140rpx;
+  margin-right: 26rpx;
+  border-radius: 16rpx;
+  background: linear-gradient(180deg, #fbf6ea 0%, #e6d8ba 100%);
+  color: var(--ink-red);
+  font-size: 68rpx;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 4rpx rgba(179, 38, 30, 0.18), 0 8rpx 18rpx rgba(0, 0, 0, 0.35);
+}
+
+.game-icon--dark {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5b5b5b 0%, #171717 100%);
+  color: #f0d089;
+  font-size: 56rpx;
+  box-shadow: 0 8rpx 18rpx rgba(0, 0, 0, 0.45);
+}
+
+.game-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-name {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 2rpx;
+}
+
+.game-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--text-muted);
+}
+
+.game-badges {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 14rpx;
+}
+
+.badge {
+  margin: 0 12rpx 8rpx 0;
+  padding: 4rpx 16rpx;
+  border-radius: 8rpx;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 22rpx;
+  color: var(--gold);
+}
+
+.game-go {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  padding: 14rpx 28rpx;
+  border-radius: 40rpx;
+  background: linear-gradient(180deg, #f0d089 0%, #c99a3f 100%);
+  color: #2a1c05;
+  font-size: 28rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+  box-shadow: 0 6rpx 0 #8a6420;
+}
+
+/* 底部 */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: var(--gold);
+}
+
+.footer-link {
+  padding: 10rpx 18rpx;
+}
+
+.footer-dot {
+  color: var(--text-muted);
+}
+
+.footer-clear {
+  margin-top: 6rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--text-muted);
+  text-decoration: underline;
+  padding: 10rpx;
+}
+
+.copyright {
+  margin-top: 18rpx;
+  text-align: center;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: rgba(247, 241, 225, 0.45);
+}

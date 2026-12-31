@@ -1,0 +1,101 @@
+.rules-page {
+  min-height: 100vh;
+  padding: 20rpx 28rpx 60rpx;
+  background: linear-gradient(180deg, #123322 0%, #0b1f14 100%);
+}
+
+/* 顶部切换 */
+.tabs {
+  display: flex;
+  padding: 8rpx;
+  border-radius: 48rpx;
+  background: rgba(0, 0, 0, 0.28);
+  border: 2rpx solid var(--line);
+}
+
+.tab {
+  flex: 1;
+  height: 68rpx;
+  line-height: 68rpx;
+  text-align: center;
+  border-radius: 40rpx;
+  font-size: 26rpx;
+  color: var(--text-muted);
+}
+
+.tab--active {
+  background: linear-gradient(180deg, #f0d089 0%, #c99a3f 100%);
+  color: #2a1c05;
+  font-weight: 700;
+}
+
+/* 文档 */
+.doc {
+  margin-top: 28rpx;
+}
+
+.doc-title {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 2rpx;
+}
+
+.doc-intro {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.section {
+  margin-top: 24rpx;
+  padding: 24rpx 26rpx 12rpx;
+}
+
+.section-title {
+  margin-bottom: 10rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.section-item {
+  display: flex;
+  align-items: flex-start;
+  padding: 8rpx 0;
+}
+
+.section-dot {
+  width: 26rpx;
+  flex-shrink: 0;
+  color: var(--gold-2);
+  font-size: 28rpx;
+  line-height: 1.65;
+}
+
+.section-text {
+  flex: 1;
+  font-size: 26rpx;
+  line-height: 1.65;
+  color: rgba(247, 241, 225, 0.88);
+}
+
+.doc-note {
+  margin-top: 26rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 16rpx;
+  background: rgba(230, 192, 106, 0.09);
+  border-left: 6rpx solid var(--gold-2);
+  font-size: 24rpx;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.rules-footer {
+  margin-top: 40rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: rgba(247, 241, 225, 0.35);
+  letter-spacing: 2rpx;
+}
